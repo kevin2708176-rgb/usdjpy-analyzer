@@ -10,14 +10,21 @@ import { computeDmmStats, formatRatio } from './dmmStats';
 const GEMINI_KEY_LS = 'usdjpy_gemini_api_key_v1';
 const GEMINI_MODEL_LS = 'usdjpy_gemini_model_v1';
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 export function getStoredGeminiConfig(): { apiKey: string; model: string } {
   try {
+    const savedModel = localStorage.getItem(GEMINI_MODEL_LS) || '';
+    const migrated =
+      !savedModel || savedModel.startsWith('gemini-2.5-') || savedModel.startsWith('gemini-1.5-')
+        ? DEFAULT_GEMINI_MODEL
+        : savedModel;
     return {
       apiKey: localStorage.getItem(GEMINI_KEY_LS) || '',
-      model: localStorage.getItem(GEMINI_MODEL_LS) || 'gemini-2.5-flash',
+      model: migrated,
     };
   } catch {
-    return { apiKey: '', model: 'gemini-2.5-flash' };
+    return { apiKey: '', model: DEFAULT_GEMINI_MODEL };
   }
 }
 
@@ -25,7 +32,7 @@ export function saveStoredGeminiConfig(apiKey: string, model: string) {
   try {
     if (apiKey.trim()) localStorage.setItem(GEMINI_KEY_LS, apiKey.trim());
     else localStorage.removeItem(GEMINI_KEY_LS);
-    localStorage.setItem(GEMINI_MODEL_LS, model.trim() || 'gemini-2.5-flash');
+    localStorage.setItem(GEMINI_MODEL_LS, model.trim() || DEFAULT_GEMINI_MODEL);
   } catch {
     // ignore
   }
@@ -157,7 +164,7 @@ export async function runGeminiTradeReview(params: {
 }`;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    params.model || 'gemini-2.5-flash'
+    params.model || DEFAULT_GEMINI_MODEL
   )}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
 
   const res = await fetch(url, {
@@ -245,7 +252,7 @@ export async function followUpGeminiTradeReview(params: {
   });
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    params.model || 'gemini-2.5-flash'
+    params.model || DEFAULT_GEMINI_MODEL
   )}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
 
   const res = await fetch(url, {

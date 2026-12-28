@@ -367,7 +367,7 @@ async function callLiveLLM(settings, promptPayload) {
   const userMessage = JSON.stringify(promptPayload, null, 2);
 
   if (provider === 'gemini') {
-    const model = settings.aiModel || 'gemini-2.5-flash';
+    const model = settings.aiModel || 'gemini-3.5-flash-lite';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: 'POST',

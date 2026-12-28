@@ -418,8 +418,9 @@ export default function GeminiTradeReviewModal({
                       onChange={(e) => setModel(e.target.value)}
                       className="bg-[#0b0e14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
                     >
-                      <option value="gemini-2.5-flash">gemini-2.5-flash（推荐・快）</option>
-                      <option value="gemini-2.5-pro">gemini-2.5-pro（更深度）</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（推荐・最新免费）</option>
+                      <option value="gemini-3.5-flash">gemini-3.5-flash（均衡深度）</option>
+                      <option value="gemini-3.5-pro">gemini-3.5-pro（最强推理）</option>
                     </select>
                   </div>
                 </div>

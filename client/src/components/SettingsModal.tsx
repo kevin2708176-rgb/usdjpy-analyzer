@@ -298,7 +298,7 @@ export default function SettingsModal({
                   type="text"
                   value={aiModel}
                   onChange={(e) => setAiModel(e.target.value)}
-                  placeholder={aiProvider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
+                  placeholder={aiProvider === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini'}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
                 />
               </div>
