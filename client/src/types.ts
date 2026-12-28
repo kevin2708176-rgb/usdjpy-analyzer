@@ -1,0 +1,165 @@
+export type Timeframe = '15m' | '1h' | '4h' | '1d' | '1wk' | '1mo';
+
+export interface Candle {
+  time: number; // unix seconds
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
+export interface MarketResponse {
+  symbol: string;
+  source: string;
+  timeframe: Timeframe;
+  currency: string;
+  lastPrice: number | null;
+  prevClose: number | null;
+  change: number;
+  changePct: number;
+  updatedAt: number;
+  fromCache?: boolean;
+  staleWarning?: string;
+  candles: Candle[];
+}
+
+export interface ImpactFactor {
+  id?: string;
+  rank: number;
+  priority: string;
+  category: string;
+  date?: string;
+  title: string;
+  detail: string;
+  timingLabel: string;
+  relevanceScore: number;
+  timingScore: number;
+  priorityScore: number;
+}
+
+export interface DeepAnalysisPayload {
+  coreThesis: string;
+  technicalContext: string;
+  marketMechanism: string;
+  keyLessons: string[];
+  followUpAnswer?: string | null;
+  llmFallbackNote?: string;
+  stats?: {
+    bars: number;
+    open: number;
+    close: number;
+    high: number;
+    low: number;
+    amplitudePct: number;
+    rsi14: number | null;
+    ma20: number | null;
+    ma60: number | null;
+  };
+}
+
+export interface AnalysisItem {
+  id: string;
+  type: 'auto' | 'custom';
+  timeframe: Timeframe;
+  startTime: number;
+  endTime: number;
+  anchorTime: number;
+  direction: 'up' | 'down';
+  priceStart: number;
+  priceEnd: number;
+  changePct: number;
+  title: string;
+  summary: string;
+  factors: ImpactFactor[];
+  deepAnalysis: DeepAnalysisPayload | null;
+  userPrompt: string | null;
+  source: 'builtin' | 'llm';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type NoteSentiment = 'bullish' | 'bearish' | 'neutral' | 'review';
+
+export interface NoteItem {
+  id: string;
+  timeframe: string;
+  anchorTime: number;
+  anchorPrice: number;
+  title: string;
+  content: string;
+  sentiment: NoteSentiment;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface IndicatorConfig {
+  ma: boolean;
+  ema: boolean;
+  boll: boolean;
+  macd: boolean;
+  rsi: boolean;
+  atr: boolean;
+}
+
+export interface SettingsState {
+  aiProvider: string;
+  aiModel: string;
+  aiBaseUrl: string;
+  hasApiKey: boolean;
+}
+
+export interface NetworkInfo {
+  port: number;
+  localUrl: string;
+  lanUrls: string[];
+  supportedTimeframes: Timeframe[];
+}
+
+export type MarkGroup = 'intervention' | 'verbal' | 'fedRate' | 'bojRate' | 'news';
+
+export interface MarkVisibility {
+  intervention: boolean;
+  verbal: boolean;
+  fedRate: boolean;
+  bojRate: boolean;
+  news: boolean;
+  aiMoves: boolean;
+  notes: boolean;
+}
+
+export interface MacroNewsEvent {
+  id: string;
+  date: string;
+  timestamp: number;
+  markGroup?: MarkGroup;
+  category: string;
+  title: string;
+  detail: string;
+  bias: 'up' | 'down' | 'neutral';
+  baseImpact: number;
+  interventionAction?: 'buy_jpy' | 'sell_jpy';
+  interventionLabel?: string;
+  amount100mYen?: number;
+  officialSource?: string;
+  verbalType?: 'warning' | 'rate_check';
+  verbalLabel?: string;
+  rateAction?: 'hike' | 'cut';
+  rateLabel?: string;
+  newRate?: string;
+}
+
+export type DrawingTool = 'none' | 'trend' | 'hline' | 'vline' | 'rect';
+
+export interface DrawingItem {
+  id: string;
+  timeframe: string;
+  tool: Exclude<DrawingTool, 'none'>;
+  color: string;
+  p1Time: number;
+  p1Price: number;
+  p2Time: number | null;
+  p2Price: number | null;
+  label: string | null;
+  createdAt: number;
+}

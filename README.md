@@ -1,2 +1,29 @@
-# usdjpy-analyzer
-USD/JPY Historical Exchange Rate Analyzer (2000-2026) with Official MOF FX Interventions, Fed/BOJ Rates, Drawing Tools &amp; AI Attribution
+# USD/JPY 历史汇率复盘与 AI 归因分析
+
+一款专为 **美元/日元（USD/JPY）** 设计的响应式历史数据分析 Web 应用，完美适配电脑、iPhone 与 iPad。
+
+## 在线访问（手机 / iPad / 电脑直开）
+* **GitHub Pages 在线版**：https://kevin2708176-rgb.github.io/usdjpy-analyzer/
+* **iPhone / iPad 推荐使用方式**：用 Safari 打开上方网址 → 点击底部「分享」→ **「添加到主屏幕」**，即可像原生 App 一样全屏流畅使用！
+
+## 核心功能
+* **2000–2026 完整多周期 K 线**：支持 15分、1小时、4小时、日线（2000 年至今 7000+ 根，已修复 Yahoo Finance 日线收盘价异常）、周线、月线，以及 `10%–300%` 图表缩放倍率与自定义起止时间范围。
+* **日本财务省（MOF）全部 168 个官方汇市干预日**：直接抓取日本财务省官方《外国为替平衡操作实施状况》全量日次数据，紧贴对应 K 线标出「买日元 ▼ / 卖日元 ▲」与精确亿日元金额，不遮挡 K 线并带引导线与悬浮预览。
+* **全方位央行与事件 Mark（右上角自由开关）**：
+  * 日本官方汇市干预（168 天，默认开启）
+  * 日本口头警告 / Rate Check（27 条）
+  * 美联储加息 / 降息（76 次）
+  * 日本央行加息 / 降息（16 次）
+  * 2000–2026 重大财经 / 政治新闻（48 条）
+  * AI 自动识别大行情归因 & 指定区间深度追问
+  * 图表锚点式思考笔记
+* **技术指标与 K 线画线工具**：支持 `MA`、`EMA`、`BOLL`、`MACD`、`RSI`、`ATR`，以及趋势线、水平支撑/阻力线、垂直时间线、价格箱体区间。
+
+## 本地运行（多端 SQLite 实时同步）
+```bash
+npm install
+npm --prefix client install
+npm run build
+npm start
+```
+启动后电脑访问 `http://localhost:3456`，同 Wi-Fi 下手机/iPad 访问控制台输出的局域网地址即可实时共享 SQLite 数据库。

@@ -1,0 +1,57 @@
+name: Deploy USD/JPY Analyzer to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  schedule:
+    # Auto-refresh USD/JPY market data every weekday at 00:30 UTC (09:30 JST)
+    - cron: "30 0 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: |
+          npm install
+          npm --prefix client install
+
+      - name: Refresh USD/JPY static snapshot data
+        run: node server/exportStatic.js
+        continue-on-error: true
+
+      - name: Build frontend
+        run: npm --prefix client run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "client/dist"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,17 @@
+{
+  "name": "usdjpy-analyzer",
+  "version": "1.0.0",
+  "description": "USD/JPY Historical Exchange Rate Analyzer with AI Attribution & Anchored Notes",
+  "type": "module",
+  "scripts": {
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "export:static": "node server/exportStatic.js",
+    "build": "npm --prefix client run build",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}

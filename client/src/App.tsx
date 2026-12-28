@@ -1,0 +1,464 @@
+import { useEffect, useState, useCallback } from 'react';
+import { Loader2, AlertTriangle, Wifi } from 'lucide-react';
+import { api } from './api';
+import type {
+  AnalysisItem,
+  Candle,
+  DrawingItem,
+  IndicatorConfig,
+  MacroNewsEvent,
+  MarkVisibility,
+  MarketResponse,
+  NetworkInfo,
+  NoteItem,
+  NoteSentiment,
+  SettingsState,
+  Timeframe,
+} from './types';
+import HeaderBar from './components/HeaderBar';
+import ChartWorkspace from './components/ChartWorkspace';
+import EventModal from './components/EventModal';
+import NoteModal from './components/NoteModal';
+import NewsModal from './components/NewsModal';
+import RangeAnalysisModal from './components/RangeAnalysisModal';
+import EventsDrawer from './components/EventsDrawer';
+import SettingsModal from './components/SettingsModal';
+
+export default function App() {
+  const [timeframe, setTimeframe] = useState<Timeframe>('1d');
+  const [market, setMarket] = useState<MarketResponse | null>(null);
+  const [analyses, setAnalyses] = useState<AnalysisItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [drawings, setDrawings] = useState<DrawingItem[]>([]);
+  const [newsEvents, setNewsEvents] = useState<MacroNewsEvent[]>([]);
+  const [markVisibility, setMarkVisibility] = useState<MarkVisibility>({
+    intervention: true,
+    verbal: false,
+    fedRate: false,
+    bojRate: false,
+    news: false,
+    aiMoves: false,
+    notes: false,
+  });
+  const [selectedNews, setSelectedNews] = useState<{ event: MacroNewsEvent; candle: Candle | null } | null>(null);
+  const [settings, setSettings] = useState<SettingsState>({
+    aiProvider: '',
+    aiModel: '',
+    aiBaseUrl: '',
+    hasApiKey: false,
+  });
+  const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
+
+  const [indicators, setIndicators] = useState<IndicatorConfig>({
+    ma: false,
+    ema: false,
+    boll: false,
+    macd: false,
+    rsi: false,
+    atr: false,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [interactionMode, setInteractionMode] = useState<'normal' | 'note' | 'range'>('normal');
+  const [rangeStartTime, setRangeStartTime] = useState<number | null>(null);
+  const [pendingRange, setPendingRange] = useState<{ start: number; end: number } | null>(null);
+
+  const [selectedAnalysis, setSelectedAnalysis] = useState<AnalysisItem | null>(null);
+  const [noteModalState, setNoteModalState] = useState<{
+    existingNote: NoteItem | null;
+    anchorTime: number;
+    anchorPrice: number;
+    defaultTitle?: string;
+  } | null>(null);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusTime, setFocusTime] = useState<number | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const loadTimeframeData = useCallback(async (tf: Timeframe, forceRefresh = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const m = await api.getMarket(tf, forceRefresh);
+      setMarket(m);
+      const [aRes, nRes] = await Promise.all([api.getAnalyses(tf), api.getNotes()]);
+      setAnalyses(aRes.items);
+      setNotes(nRes.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载数据失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTimeframeData(timeframe, false);
+  }, [timeframe, loadTimeframeData]);
+
+  useEffect(() => {
+    api.getSettings().then(setSettings).catch(() => {});
+    api.getNetworkInfo().then(setNetworkInfo).catch(() => {});
+    api.getNews().then((res) => setNewsEvents(res.items)).catch(() => {});
+    api.getDrawings().then((res) => setDrawings(res.items)).catch(() => {});
+  }, []);
+
+  // Periodic background sync (every 25s) so PC & mobile stay in sync automatically
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const [aRes, nRes, dRes] = await Promise.all([
+          api.getAnalyses(timeframe),
+          api.getNotes(),
+          api.getDrawings(),
+        ]);
+        setAnalyses(aRes.items);
+        setNotes(nRes.items);
+        setDrawings(dRes.items);
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 25000);
+    return () => clearInterval(timer);
+  }, [timeframe]);
+
+  function handleSetMode(mode: 'normal' | 'note' | 'range') {
+    setInteractionMode(mode);
+    setRangeStartTime(null);
+  }
+
+  function handleCandleClick(candle: Candle) {
+    if (interactionMode === 'note') {
+      setNoteModalState({
+        existingNote: null,
+        anchorTime: candle.time,
+        anchorPrice: candle.close,
+      });
+      setInteractionMode('normal');
+      return;
+    }
+
+    if (interactionMode === 'range') {
+      if (rangeStartTime === null) {
+        setRangeStartTime(candle.time);
+      } else {
+        setPendingRange({ start: rangeStartTime, end: candle.time });
+        setRangeStartTime(null);
+        setInteractionMode('normal');
+      }
+    }
+  }
+
+  async function handleSaveNote(payload: {
+    id?: string;
+    timeframe: Timeframe;
+    anchorTime: number;
+    anchorPrice: number;
+    title: string;
+    content: string;
+    sentiment: NoteSentiment;
+    tags: string[];
+  }) {
+    if (payload.id) {
+      await api.updateNote(payload.id, payload);
+      showToast('笔记已更新并同步');
+    } else {
+      await api.createNote(payload);
+      showToast('已在图表打上笔记记号并同步');
+    }
+    const nRes = await api.getNotes();
+    setNotes(nRes.items);
+  }
+
+  async function handleDeleteNote(id: string) {
+    await api.deleteNote(id);
+    const nRes = await api.getNotes();
+    setNotes(nRes.items);
+    showToast('笔记已删除');
+  }
+
+  async function handleDeepAnalyzeExisting(analysis: AnalysisItem, userPrompt: string) {
+    const res = await api.runDeepAnalysis({
+      timeframe,
+      startTime: analysis.startTime,
+      endTime: analysis.endTime,
+      userPrompt,
+      existingId: analysis.id,
+    });
+    const aRes = await api.getAnalyses(timeframe);
+    setAnalyses(aRes.items);
+    setSelectedAnalysis(res.item);
+    showToast('AI 深度归因已生成并同步');
+  }
+
+  async function handleRangeDeepSubmit(userPrompt: string) {
+    if (!pendingRange) return;
+    const res = await api.runDeepAnalysis({
+      timeframe,
+      startTime: pendingRange.start,
+      endTime: pendingRange.end,
+      userPrompt,
+    });
+    const aRes = await api.getAnalyses(timeframe);
+    setAnalyses(aRes.items);
+    setSelectedAnalysis(res.item);
+    showToast('区间深度分析已完成并固定在图表上');
+  }
+
+  async function handleDeleteAnalysis(id: string) {
+    await api.deleteAnalysis(id);
+    const aRes = await api.getAnalyses(timeframe);
+    setAnalyses(aRes.items);
+    showToast('已删除自定义分析');
+  }
+
+  function handleCreateNoteAtEvent(analysis: AnalysisItem) {
+    setSelectedAnalysis(null);
+    setNoteModalState({
+      existingNote: null,
+      anchorTime: analysis.anchorTime,
+      anchorPrice: analysis.priceEnd,
+      defaultTitle: `复盘：${analysis.title.slice(0, 28)}`,
+    });
+  }
+
+  async function handleAnalyzeAroundNews(event: MacroNewsEvent) {
+    const startTime = event.timestamp - 3 * 86400;
+    const endTime = event.timestamp + 7 * 86400;
+    const res = await api.runDeepAnalysis({
+      timeframe,
+      startTime,
+      endTime,
+      userPrompt: `请结合「${event.date} ${event.title}」这一重大${event.category}事件，深度剖析前后一段时期的 USD/JPY 走势与影响因子优先级。`,
+    });
+    const aRes = await api.getAnalyses(timeframe);
+    setAnalyses(aRes.items);
+    setSelectedNews(null);
+    setSelectedAnalysis(res.item);
+    showToast('已生成该新闻事件前后走势的 AI 深度剖析');
+  }
+
+  function handleCreateNoteAtNews(event: MacroNewsEvent, price: number) {
+    setSelectedNews(null);
+    setNoteModalState({
+      existingNote: null,
+      anchorTime: event.timestamp,
+      anchorPrice: price,
+      defaultTitle: `${event.date} ${event.title.slice(0, 24)}`,
+    });
+  }
+
+  async function handleCreateDrawing(payload: {
+    tool: DrawingItem['tool'];
+    color: string;
+    p1Time: number;
+    p1Price: number;
+    p2Time?: number | null;
+    p2Price?: number | null;
+  }) {
+    const res = await api.createDrawing({ timeframe, ...payload });
+    setDrawings((prev) => [...prev, res.item]);
+    showToast('画线已保存并同步');
+  }
+
+  async function handleDeleteDrawing(id: string) {
+    await api.deleteDrawing(id);
+    setDrawings((prev) => prev.filter((d) => d.id !== id));
+    showToast('已删除该画线');
+  }
+
+  async function handleClearDrawings() {
+    await api.clearDrawings();
+    setDrawings([]);
+    showToast('已清空全部画线');
+  }
+
+  return (
+    <div className="h-dvh w-screen flex flex-col bg-[#0b0e14] text-slate-100 overflow-hidden">
+      <HeaderBar
+        market={market}
+        timeframe={timeframe}
+        onTimeframeChange={(tf) => {
+          setTimeframe(tf);
+          setRangeStartTime(null);
+        }}
+        indicators={indicators}
+        onToggleIndicator={(key) => setIndicators((prev) => ({ ...prev, [key]: !prev[key] }))}
+        interactionMode={interactionMode}
+        onSetInteractionMode={handleSetMode}
+        rangeStartTime={rangeStartTime}
+        loading={loading}
+        onRefresh={() => loadTimeframeData(timeframe, true)}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        eventsCount={analyses.length}
+        notesCount={notes.length}
+      />
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col min-h-0 relative">
+        {error && (
+          <div className="m-4 p-4 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {loading && !market ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400">
+            <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
+            <p className="text-xs">正在加载免费 USD/JPY 历史行情与 AI 初判归因...</p>
+          </div>
+        ) : (
+          <ChartWorkspace
+            candles={market?.candles || []}
+            timeframe={timeframe}
+            indicators={indicators}
+            analyses={analyses}
+            notes={notes}
+            drawings={drawings}
+            newsEvents={newsEvents}
+            markVisibility={markVisibility}
+            onChangeMarkVisibility={setMarkVisibility}
+            onCreateDrawing={handleCreateDrawing}
+            onDeleteDrawing={handleDeleteDrawing}
+            onClearDrawings={handleClearDrawings}
+            interactionMode={interactionMode}
+            rangeStartTime={rangeStartTime}
+            focusTime={focusTime}
+            onCandleClick={handleCandleClick}
+            onSelectAnalysis={(item) => setSelectedAnalysis(item)}
+            onSelectNote={(note) =>
+              setNoteModalState({
+                existingNote: note,
+                anchorTime: note.anchorTime,
+                anchorPrice: note.anchorPrice,
+              })
+            }
+            onSelectNews={(event, candle) => setSelectedNews({ event, candle })}
+          />
+        )}
+
+        {/* Bottom Status Strip */}
+        <footer className="px-3 py-1 border-t border-slate-800/80 bg-[#0f141e] text-[10px] text-slate-500 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-3 truncate">
+            <span className="truncate">{market?.source || 'Yahoo Finance (JPY=X)'}</span>
+            <span className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline text-slate-400">
+              图表右上角可自由开关：汇市干预 · 口头警告/RateCheck · 美/日加息降息 · 重大新闻 · AI归因 · 笔记
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 text-emerald-400/80">
+            <Wifi className="w-3 h-3" />
+            <span>多端同步已开启</span>
+          </div>
+        </footer>
+      </main>
+
+      {/* Modals & Drawer */}
+      {selectedAnalysis && (
+        <EventModal
+          analysis={selectedAnalysis}
+          onClose={() => setSelectedAnalysis(null)}
+          onDeepAnalyze={handleDeepAnalyzeExisting}
+          onCreateNoteAtEvent={handleCreateNoteAtEvent}
+          onDelete={handleDeleteAnalysis}
+        />
+      )}
+
+      {noteModalState && (
+        <NoteModal
+          existingNote={noteModalState.existingNote}
+          anchorTime={noteModalState.anchorTime}
+          anchorPrice={noteModalState.anchorPrice}
+          timeframe={timeframe}
+          defaultTitle={noteModalState.defaultTitle}
+          onClose={() => setNoteModalState(null)}
+          onSave={handleSaveNote}
+          onDelete={handleDeleteNote}
+        />
+      )}
+
+      {pendingRange && (
+        <RangeAnalysisModal
+          startTime={pendingRange.start}
+          endTime={pendingRange.end}
+          timeframe={timeframe}
+          onClose={() => setPendingRange(null)}
+          onSubmit={handleRangeDeepSubmit}
+        />
+      )}
+
+      {selectedNews && (
+        <NewsModal
+          event={selectedNews.event}
+          candle={selectedNews.candle}
+          onClose={() => setSelectedNews(null)}
+          onAnalyzeAroundEvent={handleAnalyzeAroundNews}
+          onCreateNoteAtNews={handleCreateNoteAtNews}
+        />
+      )}
+
+      <EventsDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        analyses={analyses}
+        notes={notes}
+        newsEvents={newsEvents}
+        onSelectAnalysis={(item) => {
+          setFocusTime(item.anchorTime);
+          setSelectedAnalysis(item);
+        }}
+        onSelectNote={(note) => {
+          setFocusTime(note.anchorTime);
+          setNoteModalState({
+            existingNote: note,
+            anchorTime: note.anchorTime,
+            anchorPrice: note.anchorPrice,
+          });
+        }}
+        onSelectNews={(evt) => {
+          setFocusTime(evt.timestamp);
+          const candles = market?.candles || [];
+          const matched =
+            candles.reduce<Candle | null>((best, c) => {
+              if (!best) return c;
+              return Math.abs(c.time - evt.timestamp) < Math.abs(best.time - evt.timestamp) ? c : best;
+            }, null);
+          setSelectedNews({ event: evt, candle: matched });
+        }}
+      />
+
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          networkInfo={networkInfo}
+          onClose={() => setSettingsOpen(false)}
+          onSave={async (payload) => {
+            const updated = await api.saveSettings(payload);
+            setSettings(updated);
+            showToast('AI 配置已保存');
+          }}
+          onRescanAuto={async () => {
+            const res = await api.rescanAutoAnalyses(timeframe);
+            setAnalyses(res.items);
+            showToast('已重新扫描当前周期大行情');
+          }}
+        />
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-800/95 border border-slate-700 text-xs text-slate-100 shadow-xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
