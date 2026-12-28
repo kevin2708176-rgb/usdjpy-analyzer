@@ -9,6 +9,7 @@ import {
   TrendingUp,
   TrendingDown,
   CalendarRange,
+  Sparkles,
 } from 'lucide-react';
 import type { DmmTradeItem } from '../types';
 import { parseDmmCsvFile } from '../utils/dmmParser';
@@ -23,6 +24,7 @@ interface DmmTradeModalProps {
   onDeleteOne: (id: string) => Promise<void>;
   onClearAll: () => Promise<void>;
   onJumpToTrade: (trade: DmmTradeItem) => void;
+  onOpenGeminiReview: (range: { startDate: string; endDate: string }) => void;
 }
 
 export default function DmmTradeModal({
@@ -34,6 +36,7 @@ export default function DmmTradeModal({
   onDeleteOne,
   onClearAll,
   onJumpToTrade,
+  onOpenGeminiReview,
 }: DmmTradeModalProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = useState(false);
@@ -208,6 +211,25 @@ export default function DmmTradeModal({
                     全部记录
                   </button>
                 )}
+                <button
+                  onClick={() => {
+                    const sorted = [...rangeTrades].sort((a, b) => a.timestamp - b.timestamp);
+                    const s =
+                      startDate ||
+                      (sorted[0] ? new Date(sorted[0].timestamp * 1000).toISOString().slice(0, 10) : '2026-01-01');
+                    const e =
+                      endDate ||
+                      (sorted[sorted.length - 1]
+                        ? new Date(sorted[sorted.length - 1].timestamp * 1000).toISOString().slice(0, 10)
+                        : '2026-12-28');
+                    onClose();
+                    onOpenGeminiReview({ startDate: s, endDate: e });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-[11px] font-semibold cursor-pointer shadow"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>Gemini 复盘此区间</span>
+                </button>
               </div>
             </div>
           )}

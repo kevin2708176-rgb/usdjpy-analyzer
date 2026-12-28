@@ -16,6 +16,7 @@ import type {
   NoteSentiment,
   SettingsState,
   Timeframe,
+  TradeReviewRecord,
 } from './types';
 import HeaderBar from './components/HeaderBar';
 import ChartWorkspace from './components/ChartWorkspace';
@@ -26,6 +27,7 @@ import RangeAnalysisModal from './components/RangeAnalysisModal';
 import EventsDrawer from './components/EventsDrawer';
 import SettingsModal from './components/SettingsModal';
 import DmmTradeModal from './components/DmmTradeModal';
+import GeminiTradeReviewModal from './components/GeminiTradeReviewModal';
 
 export default function App() {
   const [timeframe, setTimeframe] = useState<Timeframe>('1d');
@@ -36,6 +38,9 @@ export default function App() {
   const [dmmTrades, setDmmTrades] = useState<DmmTradeItem[]>([]);
   const [dmmModalOpen, setDmmModalOpen] = useState(false);
   const [dmmInitialRange, setDmmInitialRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [tradeReviews, setTradeReviews] = useState<TradeReviewRecord[]>(() => api.getTradeReviews());
+  const [geminiReviewRange, setGeminiReviewRange] = useState<{ startDate: string; endDate: string } | null>(null);
+  const [geminiReviewOpen, setGeminiReviewOpen] = useState(false);
   const [newsEvents, setNewsEvents] = useState<MacroNewsEvent[]>([]);
   const [markVisibility, setMarkVisibility] = useState<MarkVisibility>({
     intervention: true,
@@ -148,6 +153,7 @@ export default function App() {
             setDmmTrades(pulled.trades);
             setNotes(pulled.notes);
             setDrawings(pulled.drawings);
+            if (pulled.tradeReviews) setTradeReviews(pulled.tradeReviews);
             if (linkedFromHash) {
               showToast(`✅ 已绑定云同步，已拉取 ${pulled.trades.length} 笔 DMM 履历`);
             }
@@ -173,6 +179,7 @@ export default function App() {
             setDmmTrades(pulled.trades);
             setNotes(pulled.notes);
             setDrawings(pulled.drawings);
+            if (pulled.tradeReviews) setTradeReviews(pulled.tradeReviews);
           }
           return;
         }
@@ -420,6 +427,10 @@ export default function App() {
               setDmmInitialRange(range || null);
               setDmmModalOpen(true);
             }}
+            onOpenGeminiTradeReview={(range) => {
+              setGeminiReviewRange(range);
+              setGeminiReviewOpen(true);
+            }}
             onCreateDrawing={handleCreateDrawing}
             onDeleteDrawing={handleDeleteDrawing}
             onClearDrawings={handleClearDrawings}
@@ -548,6 +559,31 @@ export default function App() {
             setFocusTime(trade.timestamp);
             setMarkVisibility((prev) => ({ ...prev, dmmTrades: true }));
           }}
+          onOpenGeminiReview={(range) => {
+            setGeminiReviewRange(range);
+            setGeminiReviewOpen(true);
+          }}
+        />
+      )}
+
+      {geminiReviewOpen && (
+        <GeminiTradeReviewModal
+          trades={dmmTrades}
+          candles={market?.candles || []}
+          newsEvents={newsEvents}
+          initialRange={geminiReviewRange}
+          savedReviews={tradeReviews}
+          onClose={() => setGeminiReviewOpen(false)}
+          onSaveReview={async (record) => {
+            const updated = await api.saveTradeReview(record);
+            setTradeReviews(updated);
+            showToast('Gemini 复盘报告已保存并同步');
+          }}
+          onDeleteReview={async (id) => {
+            const updated = await api.deleteTradeReview(id);
+            setTradeReviews(updated);
+            showToast('已删除该复盘报告');
+          }}
         />
       )}
 
@@ -573,6 +609,7 @@ export default function App() {
               setDmmTrades(pulled.trades);
               setNotes(pulled.notes);
               setDrawings(pulled.drawings);
+              if (pulled.tradeReviews) setTradeReviews(pulled.tradeReviews);
               showToast(`云同步已连接，拉取 ${pulled.trades.length} 笔 DMM 履历`);
             } else {
               showToast('云同步已连接并已上传本地数据');
@@ -585,6 +622,7 @@ export default function App() {
               setDmmTrades(pulled.trades);
               setNotes(pulled.notes);
               setDrawings(pulled.drawings);
+              if (pulled.tradeReviews) setTradeReviews(pulled.tradeReviews);
             }
             showToast('云端数据已同步');
           }}

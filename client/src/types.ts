@@ -180,3 +180,35 @@ export interface DmmTradeItem {
   timestamp: number; // unix seconds
   createdAt?: number;
 }
+
+export interface TradeReviewReport {
+  overallScore: number;
+  overallVerdict: string;
+  strengths: string[];
+  weaknesses: string[];
+  improvements: string[];
+  keyTrades: { label: string; tradeRef: string; comment: string }[];
+  nextChecklist: string[];
+}
+
+export interface TradeReviewMessage {
+  role: 'user' | 'model';
+  text: string;
+  createdAt: number;
+}
+
+export interface TradeReviewRecord {
+  id: string;
+  startDate: string;
+  endDate: string;
+  tradeCount: number;
+  settlementPnl: number;
+  winRate: number;
+  userFocus?: string;
+  model: string;
+  source: 'gemini' | 'builtin';
+  report: TradeReviewReport;
+  messages: TradeReviewMessage[];
+  createdAt: number;
+  updatedAt: number;
+}

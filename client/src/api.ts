@@ -9,6 +9,7 @@ import type {
   NoteSentiment,
   SettingsState,
   Timeframe,
+  TradeReviewRecord,
 } from './types';
 import {
   connectCloudSync,
@@ -21,6 +22,7 @@ const LS_KEYS = {
   notes: 'usdjpy_notes_v1',
   drawings: 'usdjpy_drawings_v1',
   trades: 'usdjpy_dmm_trades_v1',
+  tradeReviews: 'usdjpy_trade_reviews_v1',
   customAnalyses: 'usdjpy_custom_analyses_v1',
   settings: 'usdjpy_settings_v1',
 };
@@ -54,6 +56,7 @@ function getAllLocalSyncData() {
     notes: readLS<NoteItem[]>(LS_KEYS.notes, []),
     drawings: readLS<DrawingItem[]>(LS_KEYS.drawings, []),
     customAnalyses: readLS<AnalysisItem[]>(LS_KEYS.customAnalyses, []),
+    tradeReviews: readLS<TradeReviewRecord[]>(LS_KEYS.tradeReviews, []),
   };
 }
 
@@ -519,6 +522,7 @@ export const api = {
       writeLS(LS_KEYS.notes, pulled.notes);
       writeLS(LS_KEYS.drawings, pulled.drawings);
       writeLS(LS_KEYS.customAnalyses, pulled.customAnalyses);
+      if (pulled.tradeReviews) writeLS(LS_KEYS.tradeReviews, pulled.tradeReviews);
     }
     return { config, pulled };
   },
@@ -530,7 +534,27 @@ export const api = {
     writeLS(LS_KEYS.notes, pulled.notes);
     writeLS(LS_KEYS.drawings, pulled.drawings);
     writeLS(LS_KEYS.customAnalyses, pulled.customAnalyses);
+    if (pulled.tradeReviews) writeLS(LS_KEYS.tradeReviews, pulled.tradeReviews);
     return pulled;
+  },
+
+  getTradeReviews: (): TradeReviewRecord[] => {
+    return readLS<TradeReviewRecord[]>(LS_KEYS.tradeReviews, []);
+  },
+
+  saveTradeReview: async (record: TradeReviewRecord): Promise<TradeReviewRecord[]> => {
+    const list = readLS<TradeReviewRecord[]>(LS_KEYS.tradeReviews, []).filter((r) => r.id !== record.id);
+    list.unshift({ ...record, updatedAt: Date.now() });
+    writeLS(LS_KEYS.tradeReviews, list);
+    await autoPushCloudIfConnected();
+    return list;
+  },
+
+  deleteTradeReview: async (id: string): Promise<TradeReviewRecord[]> => {
+    const list = readLS<TradeReviewRecord[]>(LS_KEYS.tradeReviews, []).filter((r) => r.id !== id);
+    writeLS(LS_KEYS.tradeReviews, list);
+    await autoPushCloudIfConnected();
+    return list;
   },
 
   pushToCloud: async () => {

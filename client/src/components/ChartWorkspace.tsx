@@ -67,6 +67,7 @@ interface ChartWorkspaceProps {
   markVisibility: MarkVisibility;
   onChangeMarkVisibility: (next: MarkVisibility) => void;
   onOpenDmmModal: (range?: { startDate: string; endDate: string }) => void;
+  onOpenGeminiTradeReview: (range: { startDate: string; endDate: string }) => void;
   onCreateDrawing: (payload: {
     tool: DrawingItem['tool'];
     color: string;
@@ -144,6 +145,7 @@ export default function ChartWorkspace({
   markVisibility,
   onChangeMarkVisibility,
   onOpenDmmModal,
+  onOpenGeminiTradeReview,
   onCreateDrawing,
   onDeleteDrawing,
   onClearDrawings,
@@ -1866,6 +1868,18 @@ export default function ChartWorkspace({
                 <span className="font-mono text-indigo-300">盈亏比 {formatRatio(st.profitFactor)}</span>
 
                 <div className="flex items-center gap-1 ml-auto">
+                  <button
+                    onClick={() =>
+                      onOpenGeminiTradeReview({
+                        startDate: visibleTimeBounds.startDate,
+                        endDate: visibleTimeBounds.endDate,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-[10px] text-white font-semibold cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Gemini 复盘</span>
+                  </button>
                   <button
                     onClick={() =>
                       onOpenDmmModal({

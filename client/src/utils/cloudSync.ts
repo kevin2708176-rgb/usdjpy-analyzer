@@ -1,4 +1,4 @@
-import type { AnalysisItem, DmmTradeItem, DrawingItem, NoteItem } from '../types';
+import type { AnalysisItem, DmmTradeItem, DrawingItem, NoteItem, TradeReviewRecord } from '../types';
 
 const SYNC_CFG_KEY = 'usdjpy_cloud_sync_cfg_v1';
 const GIST_FILENAME = 'usdjpy-analyzer-sync.json';
@@ -17,6 +17,7 @@ export interface CloudSnapshot {
   notes: NoteItem[];
   drawings: DrawingItem[];
   customAnalyses: AnalysisItem[];
+  tradeReviews?: TradeReviewRecord[];
 }
 
 export function getCloudSyncConfig(): CloudSyncConfig | null {
@@ -191,5 +192,6 @@ export async function pullCloudSnapshot(): Promise<CloudSnapshot | null> {
     notes: Array.isArray(parsed.notes) ? parsed.notes : [],
     drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
     customAnalyses: Array.isArray(parsed.customAnalyses) ? parsed.customAnalyses : [],
+    tradeReviews: Array.isArray(parsed.tradeReviews) ? parsed.tradeReviews : [],
   };
 }
