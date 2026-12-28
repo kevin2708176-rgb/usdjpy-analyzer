@@ -181,7 +181,9 @@ export default function ChartWorkspace({
     startDate: string;
     endDate: string;
   } | null>(null);
-  const [statsBarMode, setStatsBarMode] = useState<'collapsed' | 'compact' | 'expanded'>('compact');
+  const [statsBarMode, setStatsBarMode] = useState<'collapsed' | 'compact' | 'expanded'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'collapsed' : 'compact'
+  );
   const [chartSize, setChartSize] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
   const [rangeStartX, setRangeStartX] = useState<number | null>(null);
   const [activePopover, setActivePopover] = useState<null | 'range' | 'zoom' | 'filter' | 'draw'>(null);
@@ -239,11 +241,12 @@ export default function ChartWorkspace({
     const showTime = timeframe === '15m' || timeframe === '1h' || timeframe === '4h';
     const maxGap = timeframe === '1mo' ? 86400 * 35 : timeframe === '1wk' ? 86400 * 10 : 86400 * 5;
 
-    // Dedicated candle-free top & bottom annotation lanes (below OHLC bar & top-right buttons)
-    const LANE_TOP_1 = 46; // FX Buy-JPY Interventions & Rate Checks / Verbal Warnings
-    const LANE_TOP_2 = 70; // Fed Hike / BOJ Cut / AI Up Moves / Notes
-    const LANE_BOT_1 = Math.max(120, height - 80); // FX Sell-JPY Interventions / Fed Cut / BOJ Hike / AI Down
-    const LANE_BOT_2 = Math.max(145, height - 54); // Major Financial & Political News
+    // Dedicated candle-free top & bottom annotation lanes (extra top clearance on mobile portrait)
+    const isNarrow = width < 640;
+    const LANE_TOP_1 = isNarrow ? 66 : 46; // FX Buy-JPY Interventions & Rate Checks / Verbal Warnings
+    const LANE_TOP_2 = isNarrow ? 88 : 70; // Fed Hike / BOJ Cut / AI Up Moves / Notes
+    const LANE_BOT_1 = Math.max(130, height - 80); // FX Sell-JPY Interventions / Fed Cut / BOJ Hike / AI Down
+    const LANE_BOT_2 = Math.max(155, height - 54); // Major Financial & Political News
 
     type CandidatePin = Omit<UnifiedPin, 'compact'> & { priority: number; minGapPx: number };
     const candidates: CandidatePin[] = [];
@@ -971,26 +974,26 @@ export default function ChartWorkspace({
     <div className="flex-1 flex flex-col min-h-0 bg-[#0b0e14] relative overflow-hidden">
       {/* Main Candlestick Pane */}
       <div className="relative flex-1 min-h-[320px]">
-        {/* Floating OHLC & Indicator Legend */}
+        {/* Floating OHLC & Indicator Legend (compact single-line on mobile portrait) */}
         {activeCandle && (
-          <div className="pointer-events-none absolute top-2 left-2.5 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono bg-[#0b0e14]/85 backdrop-blur-xs px-2.5 py-1 rounded-lg border border-slate-800/70">
+          <div className="pointer-events-none absolute top-1.5 left-2 right-14 sm:right-auto sm:top-2 sm:left-2.5 z-20 flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 text-[10px] sm:text-[11px] font-mono bg-[#0b0e14]/85 backdrop-blur-xs px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border border-slate-800/70">
             <span className="text-slate-400">{formatTimestamp(activeCandle.time, showTime)}</span>
             <span>
-              <span className="text-slate-500">O </span>
-              <span className="text-slate-200">{activeCandle.open.toFixed(3)}</span>
+              <span className="text-slate-500">O</span>
+              <span className="text-slate-200 ml-0.5">{activeCandle.open.toFixed(2)}</span>
             </span>
             <span>
-              <span className="text-slate-500">H </span>
-              <span className="text-emerald-400">{activeCandle.high.toFixed(3)}</span>
+              <span className="text-slate-500">H</span>
+              <span className="text-emerald-400 ml-0.5">{activeCandle.high.toFixed(2)}</span>
             </span>
             <span>
-              <span className="text-slate-500">L </span>
-              <span className="text-rose-400">{activeCandle.low.toFixed(3)}</span>
+              <span className="text-slate-500">L</span>
+              <span className="text-rose-400 ml-0.5">{activeCandle.low.toFixed(2)}</span>
             </span>
             <span>
-              <span className="text-slate-500">C </span>
-              <span className={activeCandle.close >= activeCandle.open ? 'text-emerald-400' : 'text-rose-400'}>
-                {activeCandle.close.toFixed(3)}
+              <span className="text-slate-500">C</span>
+              <span className={`ml-0.5 ${activeCandle.close >= activeCandle.open ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {activeCandle.close.toFixed(2)}
               </span>
             </span>
             {indicators.ma && (
@@ -1334,21 +1337,21 @@ export default function ChartWorkspace({
           </div>
         )}
 
-        {/* Top-Right Floating Controls: Draw Tools + Date Range + Zoom Scale + Mark Category Filter */}
-        <div className="absolute top-2 right-16 z-30 select-none flex items-start gap-1.5">
+        {/* Top-Right Floating Controls: stacked cleanly below OHLC bar on mobile portrait, top-right on desktop */}
+        <div className="absolute top-8 left-2 right-14 sm:top-2 sm:left-auto sm:right-16 z-30 select-none flex items-start justify-start sm:justify-end gap-1 sm:gap-1.5">
           {/* 0. Drawing Tools */}
           <div className="relative">
             <button
               onClick={() => setActivePopover((cur) => (cur === 'draw' ? null : 'draw'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
                 drawingTool !== 'none' || activePopover === 'draw'
                   ? 'bg-sky-600 text-white border-sky-400'
                   : 'bg-[#111622]/90 hover:bg-[#192234] text-slate-200 border-slate-700/80'
               }`}
               title="K线图画线工具（趋势线/水平线/垂直线/箱体）"
             >
-              <Pencil className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">
+              <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>
                 {drawingTool === 'none'
                   ? '画线'
                   : drawingTool === 'trend'
@@ -1365,7 +1368,7 @@ export default function ChartWorkspace({
             </button>
 
             {activePopover === 'draw' && (
-              <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-[#111725]/95 backdrop-blur-md border border-slate-700/90 shadow-2xl p-2.5 space-y-2.5">
+              <div className="fixed inset-x-3 top-32 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-56 rounded-xl bg-[#111725]/98 backdrop-blur-md border border-slate-700/90 shadow-2xl p-3 sm:p-2.5 space-y-2.5 z-50">
                 <div className="flex items-center justify-between text-[10px] text-slate-400 pb-1 border-b border-slate-800">
                   <span className="font-semibold text-slate-200">K 线画线工具（多端同步）</span>
                   {drawingTool !== 'none' && (
@@ -1461,19 +1464,19 @@ export default function ChartWorkspace({
           <div className="relative">
             <button
               onClick={() => setActivePopover((cur) => (cur === 'range' ? null : 'range'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
                 activePopover === 'range'
                   ? 'bg-sky-600 text-white border-sky-400'
                   : 'bg-[#111622]/90 hover:bg-[#192234] text-slate-200 border-slate-700/80'
               }`}
               title="输入图表开始时间和结束时间"
             >
-              <CalendarRange className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">时间范围</span>
+              <CalendarRange className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>时间</span>
             </button>
 
             {activePopover === 'range' && (
-              <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-[#111725]/95 backdrop-blur-md border border-slate-700/90 shadow-2xl p-3 space-y-2.5">
+              <div className="fixed inset-x-3 top-32 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-64 rounded-xl bg-[#111725]/98 backdrop-blur-md border border-slate-700/90 shadow-2xl p-3 space-y-2.5 z-50">
                 <div className="text-[11px] font-semibold text-slate-200 pb-1 border-b border-slate-800">
                   自定义图表起止时间
                 </div>
@@ -1537,19 +1540,19 @@ export default function ChartWorkspace({
           <div className="relative">
             <button
               onClick={() => setActivePopover((cur) => (cur === 'zoom' ? null : 'zoom'))}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-mono font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
                 activePopover === 'zoom'
                   ? 'bg-sky-600 text-white border-sky-400'
                   : 'bg-[#111622]/90 hover:bg-[#192234] text-slate-200 border-slate-700/80'
               }`}
               title="调节图表显示倍率"
             >
-              <ZoomIn className="w-3.5 h-3.5" />
+              <ZoomIn className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>{zoomPct}%</span>
             </button>
 
             {activePopover === 'zoom' && (
-              <div className="absolute right-0 mt-1.5 w-40 rounded-xl bg-[#111725]/95 backdrop-blur-md border border-slate-700/90 shadow-2xl p-2 space-y-1">
+              <div className="fixed inset-x-3 top-32 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-40 rounded-xl bg-[#111725]/98 backdrop-blur-md border border-slate-700/90 shadow-2xl p-2 space-y-1 z-50">
                 <div className="text-[10px] font-semibold text-slate-400 px-1.5 pb-1 border-b border-slate-800">
                   图表缩放倍率
                 </div>
@@ -1587,21 +1590,21 @@ export default function ChartWorkspace({
           <div className="relative">
             <button
               onClick={() => setActivePopover((cur) => (cur === 'filter' ? null : 'filter'))}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 rounded-lg text-[10px] sm:text-[11px] font-medium border backdrop-blur-md shadow-md transition cursor-pointer ${
                 activePopover === 'filter'
                   ? 'bg-sky-600 text-white border-sky-400'
                   : 'bg-[#111622]/90 hover:bg-[#192234] text-slate-200 border-slate-700/80'
               }`}
               title="选择显示或隐藏图表上各类别的 Mark"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>
-                标记 ({Object.values(markVisibility).filter(Boolean).length}/8)
+                标记({Object.values(markVisibility).filter(Boolean).length}/8)
               </span>
             </button>
 
             {activePopover === 'filter' && (
-              <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-[#111725]/95 backdrop-blur-md border border-slate-700/90 shadow-2xl p-2.5 space-y-2">
+              <div className="fixed inset-x-3 top-32 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-56 rounded-xl bg-[#111725]/98 backdrop-blur-md border border-slate-700/90 shadow-2xl p-2.5 space-y-2 z-50">
               <div className="flex items-center justify-between text-[10px] text-slate-400 pb-1.5 border-b border-slate-800">
                 <span className="font-semibold text-slate-200">显示 / 隐藏图表 Mark</span>
                 <div className="flex items-center gap-1.5">
