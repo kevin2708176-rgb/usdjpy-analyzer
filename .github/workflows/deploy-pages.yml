@@ -4,8 +4,8 @@ on:
   push:
     branches: ["main"]
   schedule:
-    # Auto-refresh USD/JPY market data every weekday at 00:30 UTC (09:30 JST)
-    - cron: "30 0 * * 1-5"
+    # Auto-refresh USD/JPY market data every 1 hour on trading days (Mon-Fri)
+    - cron: "5 * * * 1-5"
   workflow_dispatch:
 
 permissions:

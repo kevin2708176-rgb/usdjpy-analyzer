@@ -66,10 +66,62 @@ async function autoPushCloudIfConnected() {
   }
 }
 
-async function fetchStaticJson<T>(file: string): Promise<T> {
-  const res = await fetch(`./static-data/${file}`);
+async function fetchStaticJson<T>(file: string, bustCache = false): Promise<T> {
+  const url = bustCache ? `./static-data/${file}?t=${Date.now()}` : `./static-data/${file}`;
+  const res = await fetch(url, bustCache ? { cache: 'no-store' } : undefined);
   if (!res.ok) throw new Error(`静态数据加载失败 (${file}: ${res.status})`);
   return (await res.json()) as T;
+}
+
+async function fetchLiveSpotUsdJpy(): Promise<{ rate: number; updatedAt: number } | null> {
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      rates?: { JPY?: number };
+      time_last_update_unix?: number;
+    };
+    const rate = json?.rates?.JPY;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 50 || rate >= 250) {
+      return null;
+    }
+    return {
+      rate: Number(rate.toFixed(3)),
+      updatedAt: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mergeSpotRateIntoMarket(market: MarketResponse, spot: { rate: number; updatedAt: number }): MarketResponse {
+  if (!market.candles || market.candles.length === 0) return market;
+  const candles = market.candles.map((c) => ({ ...c }));
+  const last = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+
+  // Update the latest candle's close/high/low with the real-time spot rate
+  last.close = spot.rate;
+  last.high = Number(Math.max(last.high, spot.rate).toFixed(3));
+  last.low = Number(Math.min(last.low, spot.rate).toFixed(3));
+
+  const prevClose = prev ? prev.close : last.open;
+  const change = Number((spot.rate - prevClose).toFixed(3));
+  const changePct = prevClose ? Number(((change / prevClose) * 100).toFixed(2)) : 0;
+
+  return {
+    ...market,
+    candles,
+    lastPrice: spot.rate,
+    prevClose,
+    change,
+    changePct,
+    updatedAt: spot.updatedAt,
+    source: `${market.source} + 实时现价`,
+  };
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -211,7 +263,12 @@ export const api = {
 
   getMarket: async (timeframe: Timeframe, refresh = false): Promise<MarketResponse> => {
     if (await isStaticMode()) {
-      return fetchStaticJson<MarketResponse>(`market-${timeframe}.json`);
+      const market = await fetchStaticJson<MarketResponse>(`market-${timeframe}.json`, refresh);
+      if (refresh) {
+        const spot = await fetchLiveSpotUsdJpy();
+        if (spot) return mergeSpotRateIntoMarket(market, spot);
+      }
+      return market;
     }
     return request<MarketResponse>(`/api/market?timeframe=${timeframe}${refresh ? '&refresh=1' : ''}`);
   },

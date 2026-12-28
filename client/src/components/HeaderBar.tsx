@@ -170,10 +170,16 @@ export default function HeaderBar({
           <button
             onClick={onRefresh}
             disabled={loading}
-            className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70 transition cursor-pointer disabled:opacity-50"
-            title="刷新免费行情数据"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-medium transition cursor-pointer disabled:opacity-50"
+            title="每 1 小时自动更新最新汇率，也可点击立即手动更新"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-400' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-sky-400' : 'text-sky-400'}`} />
+            <span>{loading ? '更新中' : '更新'}</span>
+            {market?.updatedAt && !loading && (
+              <span className="hidden md:inline text-[10px] font-mono text-slate-400">
+                {new Date(market.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
           </button>
 
           <button

@@ -90,24 +90,46 @@ export default function App() {
     setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const loadTimeframeData = useCallback(async (tf: Timeframe, forceRefresh = false) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const m = await api.getMarket(tf, forceRefresh);
-      setMarket(m);
-      const [aRes, nRes] = await Promise.all([api.getAnalyses(tf), api.getNotes()]);
-      setAnalyses(aRes.items);
-      setNotes(nRes.items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载数据失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadTimeframeData = useCallback(
+    async (tf: Timeframe, forceRefresh = false, notifyReason?: 'manual' | 'auto') => {
+      setLoading(true);
+      setError(null);
+      try {
+        const m = await api.getMarket(tf, forceRefresh);
+        setMarket(m);
+        const [aRes, nRes] = await Promise.all([api.getAnalyses(tf), api.getNotes()]);
+        setAnalyses(aRes.items);
+        setNotes(nRes.items);
+        if (notifyReason && m.lastPrice) {
+          const timeStr = new Date(m.updatedAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          showToast(
+            `${notifyReason === 'manual' ? '已手动更新' : '每小时自动更新'}最新汇率：${m.lastPrice.toFixed(3)} (${timeStr})`
+          );
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '加载数据失败');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     loadTimeframeData(timeframe, false);
+  }, [timeframe, loadTimeframeData]);
+
+  // Automatic 1-hour live exchange rate refresh
+  useEffect(() => {
+    const ONE_HOUR_MS = 60 * 60 * 1000;
+    const hourlyTimer = setInterval(() => {
+      loadTimeframeData(timeframe, true, 'auto');
+    }, ONE_HOUR_MS);
+    return () => clearInterval(hourlyTimer);
   }, [timeframe, loadTimeframeData]);
 
   useEffect(() => {
@@ -356,7 +378,7 @@ export default function App() {
         onSetInteractionMode={handleSetMode}
         rangeStartTime={rangeStartTime}
         loading={loading}
-        onRefresh={() => loadTimeframeData(timeframe, true)}
+        onRefresh={() => loadTimeframeData(timeframe, true, 'manual')}
         onOpenDrawer={() => setDrawerOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenDmmUpload={() => {
