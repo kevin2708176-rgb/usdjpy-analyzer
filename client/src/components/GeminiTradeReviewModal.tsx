@@ -15,10 +15,15 @@ import {
   Check,
   History,
   ListChecks,
+  Crosshair,
+  ChevronRight,
+  ChevronDown,
 } from 'lucide-react';
 import type {
   Candle,
   DmmTradeItem,
+  HighlightedTradeTarget,
+  KeyTradeItem,
   MacroNewsEvent,
   TradeReviewMessage,
   TradeReviewRecord,
@@ -39,9 +44,12 @@ interface GeminiTradeReviewModalProps {
   newsEvents: MacroNewsEvent[];
   initialRange?: { startDate: string; endDate: string } | null;
   savedReviews: TradeReviewRecord[];
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onClose: () => void;
   onSaveReview: (record: TradeReviewRecord) => Promise<void>;
   onDeleteReview: (id: string) => Promise<void>;
+  onFocusTrade: (target: HighlightedTradeTarget) => void;
 }
 
 const QUICK_FOLLOWUPS = [
@@ -62,15 +70,77 @@ function inferDefaultRange(trades: DmmTradeItem[]): { startDate: string; endDate
   };
 }
 
+function resolveKeyTradeTarget(kt: KeyTradeItem, trades: DmmTradeItem[]): HighlightedTradeTarget | null {
+  // 1. Exact orderNo match
+  if (kt.orderNo) {
+    const byOrder = trades.find((t) => t.orderNo === kt.orderNo);
+    if (byOrder) {
+      return {
+        timestamp: byOrder.timestamp,
+        rate: byOrder.rate,
+        label: kt.label,
+        executedAt: byOrder.executedAt,
+        side: byOrder.side,
+        tradeType: byOrder.tradeType,
+      };
+    }
+  }
+  // 2. Direct timestamp + rate on KeyTradeItem
+  if (typeof kt.timestamp === 'number' && typeof kt.rate === 'number') {
+    return {
+      timestamp: kt.timestamp,
+      rate: kt.rate,
+      label: kt.label,
+      executedAt: kt.executedAt,
+    };
+  }
+  // 3. Parse date & optional rate from executedAt / tradeRef
+  const text = `${kt.executedAt || ''} ${kt.tradeRef || ''}`;
+  const dateMatch = text.match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+  const rateMatch = text.match(/\b(1\d{2}\.\d{1,3}|[789]\d\.\d{1,3})\b/);
+  const parsedRate = typeof kt.rate === 'number' ? kt.rate : rateMatch ? Number(rateMatch[1]) : null;
+
+  if (dateMatch) {
+    const [, y, m, d] = dateMatch;
+    const dayPrefix = `${y}/${m.padStart(2, '0')}/${d.padStart(2, '0')}`;
+    const sameDay = trades.filter((t) => t.executedAt.replace(/-/g, '/').startsWith(dayPrefix));
+    if (sameDay.length > 0) {
+      let best = sameDay[0];
+      if (parsedRate !== null) {
+        best = sameDay.reduce((a, b) =>
+          Math.abs(b.rate - parsedRate) < Math.abs(a.rate - parsedRate) ? b : a
+        );
+      }
+      return {
+        timestamp: best.timestamp,
+        rate: best.rate,
+        label: kt.label,
+        executedAt: best.executedAt,
+        side: best.side,
+        tradeType: best.tradeType,
+      };
+    }
+    // Fallback to day noon UTC+9 if no exact trade matched
+    const ts = Math.floor(Date.parse(`${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}T12:00:00+09:00`) / 1000);
+    if (Number.isFinite(ts) && parsedRate !== null) {
+      return { timestamp: ts, rate: parsedRate, label: kt.label, executedAt: dayPrefix };
+    }
+  }
+  return null;
+}
+
 export default function GeminiTradeReviewModal({
   trades,
   candles,
   newsEvents,
   initialRange,
   savedReviews,
+  collapsed,
+  onToggleCollapse,
   onClose,
   onSaveReview,
   onDeleteReview,
+  onFocusTrade,
 }: GeminiTradeReviewModalProps) {
   const defaults = initialRange?.startDate && initialRange?.endDate ? initialRange : inferDefaultRange(trades);
   const storedCfg = getStoredGeminiConfig();
@@ -256,36 +326,42 @@ export default function GeminiTradeReviewModal({
     setTab('review');
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col bg-[#121826] border border-indigo-500/45 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+  if (collapsed) {
+    return (
+      <button
+        onClick={onToggleCollapse}
+        className="fixed bottom-9 right-3 z-40 inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white text-xs font-semibold shadow-2xl border border-indigo-300/60 cursor-pointer"
+        title="展开 Gemini 实盘复盘分屏"
       >
+        <Sparkles className="w-3.5 h-3.5" />
+        <span>展开 Gemini 复盘</span>
+      </button>
+    );
+  }
+
+  return (
+    <aside className="w-full h-[50%] md:h-full md:w-[440px] lg:w-[490px] shrink-0 flex flex-col bg-[#121826] border-t md:border-t-0 md:border-l border-indigo-500/45 shadow-2xl overflow-hidden z-20">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 bg-[#151d30] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 flex items-center justify-center text-white shrink-0">
-              <Sparkles className="w-4 h-4" />
+        <div className="px-3.5 py-2.5 border-b border-slate-800 bg-[#151d30] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 flex items-center justify-center text-white shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-slate-100 truncate">
-                Gemini 实盘操作深度复盘
+              <h2 className="text-xs sm:text-sm font-bold text-slate-100 truncate">
+                Gemini 实盘复盘（分屏联动）
               </h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                分析指定区间 DMM 成交记录：成功之处 · 不足之处 · 可执行改善建议
+              <p className="text-[10px] text-slate-400 truncate">
+                点击关键交易「📍 定位到图表」同步高亮 K 线
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[11px]">
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">
               <button
                 onClick={() => setTab('review')}
-                className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                className={`px-2 py-1 rounded-md font-medium cursor-pointer ${
                   tab === 'review' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -293,17 +369,26 @@ export default function GeminiTradeReviewModal({
               </button>
               <button
                 onClick={() => setTab('history')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium cursor-pointer ${
                   tab === 'history' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <History className="w-3 h-3" />
-                <span>已存({savedReviews.length})</span>
+                <span>{savedReviews.length}</span>
               </button>
             </div>
             <button
+              onClick={onToggleCollapse}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              title="折叠复盘面板（保留当前内容）"
+            >
+              <ChevronRight className="w-4 h-4 hidden md:block" />
+              <ChevronDown className="w-4 h-4 md:hidden" />
+            </button>
+            <button
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              title="关闭复盘分屏"
             >
               <X className="w-4 h-4" />
             </button>
@@ -520,18 +605,39 @@ export default function GeminiTradeReviewModal({
                   </ul>
                 </div>
 
-                {/* Key Trades Spotlight */}
+                {/* Key Trades Spotlight with 1-Click Jump to Chart */}
                 {report.keyTrades?.length > 0 && (
                   <div className="space-y-2">
-                    <div className="text-xs font-semibold text-amber-300">关键交易点评</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {report.keyTrades.map((kt, i) => (
-                        <div key={i} className="p-3 rounded-xl bg-[#0d121c] border border-slate-800 space-y-1">
-                          <div className="text-[11px] font-bold text-amber-300">{kt.label}</div>
-                          <div className="text-[11px] font-mono text-sky-300">{kt.tradeRef}</div>
-                          <p className="text-xs text-slate-300 leading-relaxed">{kt.comment}</p>
-                        </div>
-                      ))}
+                    <div className="text-xs font-semibold text-amber-300 flex items-center justify-between">
+                      <span>关键交易点评</span>
+                      <span className="text-[10px] font-normal text-slate-400">点击按钮直接锁定对应 K 线</span>
+                    </div>
+                    <div className="space-y-2">
+                      {report.keyTrades.map((kt, i) => {
+                        const target = resolveKeyTradeTarget(kt, trades);
+                        return (
+                          <div
+                            key={i}
+                            className="p-3 rounded-xl bg-[#0d121c] border border-slate-800 hover:border-sky-500/45 transition space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-amber-300">{kt.label}</span>
+                              {target && (
+                                <button
+                                  type="button"
+                                  onClick={() => onFocusTrade(target)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-[10px] font-semibold text-sky-200 transition cursor-pointer shrink-0"
+                                >
+                                  <Crosshair className="w-3 h-3" />
+                                  <span>📍 定位到图表</span>
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-mono text-sky-300">{kt.tradeRef}</div>
+                            <p className="text-xs text-slate-300 leading-relaxed">{kt.comment}</p>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -646,7 +752,6 @@ export default function GeminiTradeReviewModal({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </aside>
   );
 }

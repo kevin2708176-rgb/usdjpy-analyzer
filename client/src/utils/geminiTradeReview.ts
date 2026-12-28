@@ -83,6 +83,7 @@ export function buildReviewContextPayload(params: {
     .sort((a, b) => a.timestamp - b.timestamp)
     .slice(0, 160)
     .map((t) => ({
+      orderNo: t.orderNo,
       dt: t.executedAt,
       side: t.side === 'buy' ? '買' : '売',
       type: t.tradeType === 'open' ? '新規' : '決済',
@@ -153,6 +154,9 @@ export async function runGeminiTradeReview(params: {
     {
       "label": "最漂亮的一笔 / 最需反思的一笔",
       "tradeRef": "日期 + 买卖/点位/盈亏",
+      "orderNo": "对应的 orderNo（从提供的 trades 中原样复制）",
+      "executedAt": "对应的 dt（如 2026/05/14 11:08:27）",
+      "rate": 157.916,
       "comment": "具体点评与更好的替代做法"
     }
   ],
@@ -350,6 +354,10 @@ export function buildBuiltinTradeReview(params: {
     keyTrades.push({
       label: '本区间最佳平仓',
       tradeRef: `${best.executedAt} · ${best.side === 'buy' ? '買' : '売'}決済 @ ${best.rate} (${pnl >= 0 ? '+' : ''}${pnl.toLocaleString('en-US')}円)`,
+      orderNo: best.orderNo,
+      executedAt: best.executedAt,
+      rate: best.rate,
+      timestamp: best.timestamp,
       comment: '单笔贡献了显著正向收益（含隔夜息累积），说明顺势持仓耐心带来了丰厚回报。',
     });
   }
@@ -359,7 +367,11 @@ export function buildBuiltinTradeReview(params: {
     keyTrades.push({
       label: '本区间最需反思',
       tradeRef: `${worst.executedAt} · ${worst.side === 'buy' ? '買' : '売'}決済 @ ${worst.rate} (${pnl >= 0 ? '+' : ''}${pnl.toLocaleString('en-US')}円)`,
-      comment: '建议回到图表定位该笔入场与出场 K 线，检查是否出现在急涨追高或消息面剧烈波动时段。',
+      orderNo: worst.orderNo,
+      executedAt: worst.executedAt,
+      rate: worst.rate,
+      timestamp: worst.timestamp,
+      comment: '建议点击「定位到图表」查看该笔入场与出场 K 线，检查是否出现在急涨追高或消息面剧烈波动时段。',
     });
   }
 

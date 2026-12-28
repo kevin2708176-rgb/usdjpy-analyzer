@@ -181,13 +181,32 @@ export interface DmmTradeItem {
   createdAt?: number;
 }
 
+export interface KeyTradeItem {
+  label: string;
+  tradeRef: string;
+  comment: string;
+  orderNo?: string;
+  executedAt?: string;
+  rate?: number;
+  timestamp?: number;
+}
+
+export interface HighlightedTradeTarget {
+  timestamp: number;
+  rate: number;
+  label: string;
+  executedAt?: string;
+  side?: 'buy' | 'sell';
+  tradeType?: 'open' | 'close';
+}
+
 export interface TradeReviewReport {
   overallScore: number;
   overallVerdict: string;
   strengths: string[];
   weaknesses: string[];
   improvements: string[];
-  keyTrades: { label: string; tradeRef: string; comment: string }[];
+  keyTrades: KeyTradeItem[];
   nextChecklist: string[];
 }
 

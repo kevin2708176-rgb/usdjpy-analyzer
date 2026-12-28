@@ -7,6 +7,7 @@ import type {
   Candle,
   DmmTradeItem,
   DrawingItem,
+  HighlightedTradeTarget,
   IndicatorConfig,
   MacroNewsEvent,
   MarkVisibility,
@@ -41,6 +42,8 @@ export default function App() {
   const [tradeReviews, setTradeReviews] = useState<TradeReviewRecord[]>(() => api.getTradeReviews());
   const [geminiReviewRange, setGeminiReviewRange] = useState<{ startDate: string; endDate: string } | null>(null);
   const [geminiReviewOpen, setGeminiReviewOpen] = useState(false);
+  const [geminiReviewCollapsed, setGeminiReviewCollapsed] = useState(false);
+  const [highlightedTrade, setHighlightedTrade] = useState<HighlightedTradeTarget | null>(null);
   const [newsEvents, setNewsEvents] = useState<MacroNewsEvent[]>([]);
   const [markVisibility, setMarkVisibility] = useState<MarkVisibility>({
     intervention: true,
@@ -412,42 +415,77 @@ export default function App() {
             <p className="text-xs">正在加载免费 USD/JPY 历史行情与 AI 初判归因...</p>
           </div>
         ) : (
-          <ChartWorkspace
-            candles={market?.candles || []}
-            timeframe={timeframe}
-            indicators={indicators}
-            analyses={analyses}
-            notes={notes}
-            drawings={drawings}
-            dmmTrades={dmmTrades}
-            newsEvents={newsEvents}
-            markVisibility={markVisibility}
-            onChangeMarkVisibility={setMarkVisibility}
-            onOpenDmmModal={(range) => {
-              setDmmInitialRange(range || null);
-              setDmmModalOpen(true);
-            }}
-            onOpenGeminiTradeReview={(range) => {
-              setGeminiReviewRange(range);
-              setGeminiReviewOpen(true);
-            }}
-            onCreateDrawing={handleCreateDrawing}
-            onDeleteDrawing={handleDeleteDrawing}
-            onClearDrawings={handleClearDrawings}
-            interactionMode={interactionMode}
-            rangeStartTime={rangeStartTime}
-            focusTime={focusTime}
-            onCandleClick={handleCandleClick}
-            onSelectAnalysis={(item) => setSelectedAnalysis(item)}
-            onSelectNote={(note) =>
-              setNoteModalState({
-                existingNote: note,
-                anchorTime: note.anchorTime,
-                anchorPrice: note.anchorPrice,
-              })
-            }
-            onSelectNews={(event, candle) => setSelectedNews({ event, candle })}
-          />
+          <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+            <ChartWorkspace
+              candles={market?.candles || []}
+              timeframe={timeframe}
+              indicators={indicators}
+              analyses={analyses}
+              notes={notes}
+              drawings={drawings}
+              dmmTrades={dmmTrades}
+              newsEvents={newsEvents}
+              markVisibility={markVisibility}
+              onChangeMarkVisibility={setMarkVisibility}
+              onOpenDmmModal={(range) => {
+                setDmmInitialRange(range || null);
+                setDmmModalOpen(true);
+              }}
+              onOpenGeminiTradeReview={(range) => {
+                setGeminiReviewRange(range);
+                setGeminiReviewOpen(true);
+                setGeminiReviewCollapsed(false);
+              }}
+              onCreateDrawing={handleCreateDrawing}
+              onDeleteDrawing={handleDeleteDrawing}
+              onClearDrawings={handleClearDrawings}
+              interactionMode={interactionMode}
+              rangeStartTime={rangeStartTime}
+              focusTime={focusTime}
+              highlightedTrade={highlightedTrade}
+              onClearHighlightedTrade={() => setHighlightedTrade(null)}
+              onCandleClick={handleCandleClick}
+              onSelectAnalysis={(item) => setSelectedAnalysis(item)}
+              onSelectNote={(note) =>
+                setNoteModalState({
+                  existingNote: note,
+                  anchorTime: note.anchorTime,
+                  anchorPrice: note.anchorPrice,
+                })
+              }
+              onSelectNews={(event, candle) => setSelectedNews({ event, candle })}
+            />
+
+            {geminiReviewOpen && (
+              <GeminiTradeReviewModal
+                trades={dmmTrades}
+                candles={market?.candles || []}
+                newsEvents={newsEvents}
+                initialRange={geminiReviewRange}
+                savedReviews={tradeReviews}
+                collapsed={geminiReviewCollapsed}
+                onToggleCollapse={() => setGeminiReviewCollapsed((v) => !v)}
+                onClose={() => {
+                  setGeminiReviewOpen(false);
+                  setHighlightedTrade(null);
+                }}
+                onSaveReview={async (record) => {
+                  const updated = await api.saveTradeReview(record);
+                  setTradeReviews(updated);
+                  showToast('Gemini 复盘报告已保存并同步');
+                }}
+                onDeleteReview={async (id) => {
+                  const updated = await api.deleteTradeReview(id);
+                  setTradeReviews(updated);
+                  showToast('已删除该复盘报告');
+                }}
+                onFocusTrade={(target) => {
+                  setMarkVisibility((prev) => ({ ...prev, dmmTrades: true }));
+                  setHighlightedTrade({ ...target });
+                }}
+              />
+            )}
+          </div>
         )}
 
         {/* Bottom Status Strip */}
@@ -562,27 +600,7 @@ export default function App() {
           onOpenGeminiReview={(range) => {
             setGeminiReviewRange(range);
             setGeminiReviewOpen(true);
-          }}
-        />
-      )}
-
-      {geminiReviewOpen && (
-        <GeminiTradeReviewModal
-          trades={dmmTrades}
-          candles={market?.candles || []}
-          newsEvents={newsEvents}
-          initialRange={geminiReviewRange}
-          savedReviews={tradeReviews}
-          onClose={() => setGeminiReviewOpen(false)}
-          onSaveReview={async (record) => {
-            const updated = await api.saveTradeReview(record);
-            setTradeReviews(updated);
-            showToast('Gemini 复盘报告已保存并同步');
-          }}
-          onDeleteReview={async (id) => {
-            const updated = await api.deleteTradeReview(id);
-            setTradeReviews(updated);
-            showToast('已删除该复盘报告');
+            setGeminiReviewCollapsed(false);
           }}
         />
       )}

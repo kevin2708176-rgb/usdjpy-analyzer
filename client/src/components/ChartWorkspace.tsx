@@ -38,6 +38,7 @@ import type {
   DmmTradeItem,
   DrawingItem,
   DrawingTool,
+  HighlightedTradeTarget,
   IndicatorConfig,
   MacroNewsEvent,
   MarkVisibility,
@@ -81,6 +82,8 @@ interface ChartWorkspaceProps {
   interactionMode: 'normal' | 'note' | 'range';
   rangeStartTime: number | null;
   focusTime: number | null;
+  highlightedTrade: HighlightedTradeTarget | null;
+  onClearHighlightedTrade: () => void;
   onCandleClick: (candle: Candle) => void;
   onSelectAnalysis: (item: AnalysisItem) => void;
   onSelectNote: (note: NoteItem) => void;
@@ -152,6 +155,8 @@ export default function ChartWorkspace({
   interactionMode,
   rangeStartTime,
   focusTime,
+  highlightedTrade,
+  onClearHighlightedTrade,
   onCandleClick,
   onSelectAnalysis,
   onSelectNote,
@@ -848,6 +853,21 @@ export default function ChartWorkspace({
     });
   }, [focusTime, candles]);
 
+  // Center & zoom cleanly onto a highlighted trade jumped from Gemini Review
+  useEffect(() => {
+    if (!highlightedTrade || !mainChartRef.current || candles.length === 0) return;
+    const c = findNearestCandle(candles, highlightedTrade.timestamp);
+    if (!c) return;
+    const idx = candles.findIndex((item) => item.time === c.time);
+    if (idx < 0) return;
+    const half = 22;
+    mainChartRef.current.timeScale().setVisibleLogicalRange({
+      from: Math.max(0, idx - half),
+      to: Math.min(candles.length + 4, idx + half),
+    });
+    requestAnimationFrame(updateOverlayPositions);
+  }, [highlightedTrade, candles, updateOverlayPositions]);
+
   const activeCandle = hoveredCandle || candles[candles.length - 1] || null;
   const showTime = timeframe === '15m' || timeframe === '1h' || timeframe === '4h';
   const hoveredPin = hoveredPinId ? pins.find((p) => p.id === hoveredPinId) || null : null;
@@ -1278,6 +1298,27 @@ export default function ChartWorkspace({
               );
             })}
 
+          {/* Highlighted Trade Spotlight Ring (jumped from Gemini Trade Review) */}
+          {highlightedTrade && (() => {
+            const pt = projectPoint(highlightedTrade.timestamp, highlightedTrade.rate);
+            if (!pt) return null;
+            const plotH = Math.max(0, chartSize.h - 28);
+            const plotW = Math.max(0, chartSize.w - 64);
+            if (pt.x < 4 || pt.x > plotW || pt.y < 4 || pt.y > plotH) return null;
+            return (
+              <g>
+                <rect x={pt.x - 8} y={0} width={16} height={plotH} fill="#38bdf8" fillOpacity={0.14} />
+                <line x1={pt.x} y1={0} x2={pt.x} y2={plotH} stroke="#38bdf8" strokeWidth={1.4} strokeDasharray="4 3" />
+                <line x1={0} y1={pt.y} x2={plotW} y2={pt.y} stroke="#38bdf8" strokeWidth={1.2} strokeDasharray="4 3" strokeOpacity={0.75} />
+                <circle cx={pt.x} cy={pt.y} r={18} fill="#38bdf8" fillOpacity={0.18} stroke="#38bdf8" strokeWidth={1.8}>
+                  <animate attributeName="r" values="12;24;12" dur="1.8s" repeatCount="indefinite" />
+                  <animate attributeName="opacity" values="0.9;0.25;0.9" dur="1.8s" repeatCount="indefinite" />
+                </circle>
+                <circle cx={pt.x} cy={pt.y} r={6} fill="#fde047" stroke="#ffffff" strokeWidth={2} />
+              </g>
+            );
+          })()}
+
           {/* Live Rubber-Band Preview while drawing 2-point Trendline or Rect */}
           {draftP1 && cursorPt && (drawingTool === 'trend' || drawingTool === 'rect') && (() => {
             const p1 = projectPoint(draftP1.time, draftP1.price);
@@ -1314,6 +1355,35 @@ export default function ChartWorkspace({
             );
           })()}
         </svg>
+
+        {/* Highlighted Trade Floating Callout Tag */}
+        {highlightedTrade && (() => {
+          const pt = projectPoint(highlightedTrade.timestamp, highlightedTrade.rate);
+          if (!pt) return null;
+          const left = Math.max(12, Math.min(chartSize.w - 240, pt.x + 16));
+          const top = Math.max(54, Math.min(chartSize.h - 90, pt.y - 24));
+          return (
+            <div
+              style={{ left: `${left}px`, top: `${top}px` }}
+              className="absolute z-30 flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#0f172a]/95 border border-sky-400 shadow-xl text-[11px] backdrop-blur-md"
+            >
+              <span className="font-semibold text-amber-300">📍 {highlightedTrade.label}</span>
+              <span className="font-mono font-bold text-white">{highlightedTrade.rate.toFixed(3)}</span>
+              {highlightedTrade.executedAt && (
+                <span className="hidden sm:inline font-mono text-[10px] text-slate-400">
+                  {highlightedTrade.executedAt.slice(0, 16)}
+                </span>
+              )}
+              <button
+                onClick={onClearHighlightedTrade}
+                className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                title="关闭定位高亮"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Floating Delete Pill when a drawn line is selected */}
         {selectedDrawingId && (
