@@ -28,6 +28,9 @@ import {
   Trash2,
   Undo2,
   X,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   AnalysisItem,
@@ -41,6 +44,7 @@ import type {
   NoteItem,
   Timeframe,
 } from '../types';
+import { computeDmmStats, formatRatio, formatYen } from '../utils/dmmStats';
 import {
   calcATR,
   calcBollinger,
@@ -62,7 +66,7 @@ interface ChartWorkspaceProps {
   newsEvents: MacroNewsEvent[];
   markVisibility: MarkVisibility;
   onChangeMarkVisibility: (next: MarkVisibility) => void;
-  onOpenDmmModal: () => void;
+  onOpenDmmModal: (range?: { startDate: string; endDate: string }) => void;
   onCreateDrawing: (payload: {
     tool: DrawingItem['tool'];
     color: string;
@@ -163,11 +167,21 @@ export default function ChartWorkspace({
   const [hoveredCandle, setHoveredCandle] = useState<Candle | null>(null);
   const [pins, setPins] = useState<UnifiedPin[]>([]);
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
+  const [tradeClusters, setTradeClusters] = useState<
+    { key: string; x: number; y: number; trades: DmmTradeItem[] }[]
+  >([]);
   const [hoveredTradeCluster, setHoveredTradeCluster] = useState<{
     x: number;
     y: number;
     trades: DmmTradeItem[];
   } | null>(null);
+  const [visibleTimeBounds, setVisibleTimeBounds] = useState<{
+    startSec: number;
+    endSec: number;
+    startDate: string;
+    endDate: string;
+  } | null>(null);
+  const [statsBarMode, setStatsBarMode] = useState<'collapsed' | 'compact' | 'expanded'>('compact');
   const [chartSize, setChartSize] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
   const [rangeStartX, setRangeStartX] = useState<number | null>(null);
   const [activePopover, setActivePopover] = useState<null | 'range' | 'zoom' | 'filter' | 'draw'>(null);
@@ -192,6 +206,8 @@ export default function ChartWorkspace({
   notesRef.current = notes;
   const newsEventsRef = useRef(newsEvents);
   newsEventsRef.current = newsEvents;
+  const dmmTradesRef = useRef(dmmTrades);
+  dmmTradesRef.current = dmmTrades;
   const markVisRef = useRef(markVisibility);
   markVisRef.current = markVisibility;
   const rangeStartRef = useRef(rangeStartTime);
@@ -488,11 +504,68 @@ export default function ChartWorkspace({
     }
 
     setPins(finalPins);
+
+    // Compute visible chart time range for live DMM range statistics
+    const visRange = ts.getVisibleLogicalRange();
+    if (visRange && list.length > 0) {
+      const iStart = Math.max(0, Math.min(list.length - 1, Math.floor(visRange.from)));
+      const iEnd = Math.max(0, Math.min(list.length - 1, Math.ceil(visRange.to)));
+      const startSec = list[iStart].time;
+      const endSec = list[iEnd].time + (timeframe === '1d' ? 86399 : timeframe === '1wk' ? 7 * 86400 : 3600);
+      setVisibleTimeBounds({
+        startSec,
+        endSec,
+        startDate: formatTimestamp(list[iStart].time, false),
+        endDate: formatTimestamp(list[iEnd].time, false),
+      });
+    }
+
+    // Compute DMM FX trade marker clusters cleanly inside updateOverlayPositions (eliminates timeframe-switch ghosting!)
+    const nextClusters: { key: string; x: number; y: number; trades: DmmTradeItem[] }[] = [];
+    if (vis.dmmTrades && dmmTradesRef.current.length > 0) {
+      const plotW = Math.max(0, width - 64);
+      const plotH = Math.max(0, height - 28);
+      // Allow up to 72h snap tolerance for weekend/holiday executions on hourly/4h charts
+      const tradeMaxGap =
+        timeframe === '15m'
+          ? 72 * 3600
+          : timeframe === '1h' || timeframe === '4h'
+          ? 72 * 3600
+          : timeframe === '1d'
+          ? 5 * 86400
+          : timeframe === '1wk'
+          ? 10 * 86400
+          : 35 * 86400;
+
+      const clusterMap = new Map<string, { key: string; x: number; y: number; trades: DmmTradeItem[] }>();
+      for (const t of dmmTradesRef.current) {
+        const c = findNearestCandle(list, t.timestamp);
+        if (!c || Math.abs(c.time - t.timestamp) > tradeMaxGap) continue;
+        const x = ts.timeToCoordinate(c.time as UTCTimestamp);
+        const y = series.priceToCoordinate(t.rate);
+        if (x === null || y === null || x < 10 || x > plotW || y < 10 || y > plotH) continue;
+        const key = `${Math.round(x / 6)}_${Math.round(y / 6)}`;
+        const existing = clusterMap.get(key);
+        if (existing) {
+          existing.trades.push(t);
+        } else {
+          clusterMap.set(key, { key, x, y, trades: [t] });
+        }
+      }
+      nextClusters.push(...clusterMap.values());
+    }
+    setTradeClusters(nextClusters);
     setCoordVersion((v) => v + 1);
   }, [timeframe]);
 
   // Build & sync charts whenever candles or indicator visibility changes
   useEffect(() => {
+    // Immediately clear stale overlays & hover state on timeframe/data switch to prevent ghosting
+    setPins([]);
+    setTradeClusters([]);
+    setHoveredPinId(null);
+    setHoveredTradeCluster(null);
+
     const mainEl = mainContainerRef.current;
     if (!mainEl || candles.length === 0) return;
 
@@ -1130,84 +1203,66 @@ export default function ChartWorkspace({
             return null;
           })}
 
-          {/* DMM FX Actual Trade Execution Markers (plotted at exact execution rate & candle time) */}
-          {markVisibility.dmmTrades && dmmTrades.length > 0 && (() => {
-            void coordVersion;
-            const chart = mainChartRef.current;
-            const series = candleSeriesRef.current;
-            if (!chart || !series || candles.length === 0) return null;
-            const ts = chart.timeScale();
-            const plotW = Math.max(0, chartSize.w - 64);
-            const plotH = Math.max(0, chartSize.h - 28);
-
-            const clusters = new Map<string, { x: number; y: number; trades: DmmTradeItem[] }>();
-            for (const t of dmmTrades) {
-              const c = findNearestCandle(candles, t.timestamp);
-              if (!c) continue;
-              const x = ts.timeToCoordinate(c.time as UTCTimestamp);
-              const y = series.priceToCoordinate(t.rate);
-              if (x === null || y === null || x < 10 || x > plotW || y < 10 || y > plotH) continue;
-              const key = `${Math.round(x / 6)}_${Math.round(y / 6)}`;
-              const existing = clusters.get(key);
-              if (existing) {
-                existing.trades.push(t);
-              } else {
-                clusters.set(key, { x, y, trades: [t] });
-              }
-            }
-
-            return Array.from(clusters.entries()).map(([key, cl]) => {
+          {/* DMM FX Actual Trade Execution Markers (high-contrast non-candle colors, ghost-free state) */}
+          {markVisibility.dmmTrades &&
+            tradeClusters.map((cl) => {
               const primary = cl.trades[0];
               const isClose = primary.tradeType === 'close';
               const isBuy = primary.side === 'buy';
               const pnl = primary.settlementPnl ?? primary.positionPnl ?? 0;
+              // Distinct non-candle colors: Sky Cyan (Buy Open), Vivid Orange (Sell Open), Gold Yellow (Close Profit), Electric Violet (Close Loss)
               const fill = isClose
                 ? pnl >= 0
-                  ? '#facc15'
-                  : '#ef4444'
+                  ? '#fde047'
+                  : '#e879f9'
                 : isBuy
-                ? '#10b981'
-                : '#f43f5e';
-              const s = cl.trades.length > 1 ? 7 : 6;
+                ? '#38bdf8'
+                : '#fb923c';
+              const stroke = isClose && pnl >= 0 ? '#0b0e14' : '#ffffff';
+              const s = cl.trades.length > 1 ? 7.5 : 6.5;
               return (
                 <g
-                  key={`dmm-${key}`}
+                  key={`dmm-${cl.key}`}
                   className="pointer-events-auto cursor-pointer"
                   onMouseEnter={() => setHoveredTradeCluster(cl)}
                   onMouseLeave={() => setHoveredTradeCluster((cur) => (cur === cl ? null : cur))}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenDmmModal();
+                    onOpenDmmModal(
+                      visibleTimeBounds
+                        ? { startDate: visibleTimeBounds.startDate, endDate: visibleTimeBounds.endDate }
+                        : undefined
+                    );
                   }}
                 >
                   {isClose ? (
                     <polygon
                       points={`${cl.x},${cl.y - s} ${cl.x + s},${cl.y} ${cl.x},${cl.y + s} ${cl.x - s},${cl.y}`}
                       fill={fill}
-                      stroke="#0b0e14"
-                      strokeWidth={1.3}
+                      stroke={stroke}
+                      strokeWidth={1.5}
                     />
                   ) : isBuy ? (
                     <polygon
                       points={`${cl.x},${cl.y - s} ${cl.x + s},${cl.y + s} ${cl.x - s},${cl.y + s}`}
                       fill={fill}
-                      stroke="#0b0e14"
-                      strokeWidth={1.3}
+                      stroke={stroke}
+                      strokeWidth={1.5}
                     />
                   ) : (
                     <polygon
                       points={`${cl.x},${cl.y + s} ${cl.x + s},${cl.y - s} ${cl.x - s},${cl.y - s}`}
                       fill={fill}
-                      stroke="#0b0e14"
-                      strokeWidth={1.3}
+                      stroke={stroke}
+                      strokeWidth={1.5}
                     />
                   )}
                   {cl.trades.length > 1 && (
                     <text
-                      x={cl.x + 8}
+                      x={cl.x + 9}
                       y={cl.y - 4}
                       fill={fill}
-                      fontSize="9"
+                      fontSize="9.5"
                       fontWeight="700"
                       fontFamily="monospace"
                     >
@@ -1216,8 +1271,7 @@ export default function ChartWorkspace({
                   )}
                 </g>
               );
-            });
-          })()}
+            })}
 
           {/* Live Rubber-Band Preview while drawing 2-point Trendline or Rect */}
           {draftP1 && cursorPt && (drawingTool === 'trend' || drawingTool === 'rect') && (() => {
@@ -1740,11 +1794,11 @@ export default function ChartWorkspace({
                   return (
                     <div key={t.id} className="text-[11px] border-t border-slate-800/90 pt-1.5 first:border-t-0 first:pt-0">
                       <div className="flex items-center justify-between font-mono">
-                        <span className={isClose ? 'text-amber-300 font-semibold' : isBuy ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                        <span className={isClose ? ((pnl ?? 0) >= 0 ? 'text-yellow-300 font-semibold' : 'text-fuchsia-400 font-semibold') : isBuy ? 'text-sky-400 font-semibold' : 'text-orange-400 font-semibold'}>
                           {isBuy ? '買' : '売'}·{isClose ? '決済' : '新規'} @ {t.rate.toFixed(3)} ({t.lots}Lot)
                         </span>
                         {isClose && pnl !== null && (
-                          <span className={pnl >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                          <span className={pnl >= 0 ? 'text-yellow-300 font-bold' : 'text-fuchsia-400 font-bold'}>
                             {pnl >= 0 ? '+' : ''}
                             {pnl.toLocaleString('en-US')}円
                           </span>
@@ -1765,6 +1819,101 @@ export default function ChartWorkspace({
                   </div>
                 )}
               </div>
+            </div>
+          );
+        })()}
+
+        {/* Collapsible Floating DMM Visible-Range Statistics Bar (bottom-left, never obscures K-lines) */}
+        {dmmTrades.length > 0 && visibleTimeBounds && (() => {
+          const inViewTrades = dmmTrades.filter(
+            (t) => t.timestamp >= visibleTimeBounds.startSec && t.timestamp <= visibleTimeBounds.endSec
+          );
+          const st = computeDmmStats(inViewTrades);
+
+          if (statsBarMode === 'collapsed') {
+            return (
+              <button
+                onClick={() => setStatsBarMode('compact')}
+                className="absolute bottom-8 left-2.5 z-25 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#111726]/90 hover:bg-[#192234] border border-sky-500/45 text-[11px] font-medium text-sky-300 shadow-lg backdrop-blur-md cursor-pointer"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>DMM 区间统计 ({st.totalCount}笔)</span>
+                <ChevronUp className="w-3 h-3" />
+              </button>
+            );
+          }
+
+          return (
+            <div className="absolute bottom-8 left-2.5 z-25 max-w-[calc(100%-80px)] rounded-xl bg-[#111726]/92 backdrop-blur-md border border-sky-500/40 shadow-2xl px-3 py-2 text-[11px] select-none">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>DMM 视野统计</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {visibleTimeBounds.startDate} ~ {visibleTimeBounds.endDate}
+                </span>
+                <span className="font-mono text-slate-200">
+                  {st.totalCount}笔 <span className="text-slate-400">({st.openCount}新/{st.closeCount}结)</span>
+                </span>
+                <span className={`font-mono font-bold ${st.totalSettlementPnl >= 0 ? 'text-yellow-300' : 'text-fuchsia-400'}`}>
+                  {formatYen(st.totalSettlementPnl)}
+                </span>
+                <span className="font-mono text-sky-300">胜率 {st.winRate}%</span>
+                <span className="font-mono text-indigo-300">盈亏比 {formatRatio(st.profitFactor)}</span>
+
+                <div className="flex items-center gap-1 ml-auto">
+                  <button
+                    onClick={() =>
+                      onOpenDmmModal({
+                        startDate: visibleTimeBounds.startDate,
+                        endDate: visibleTimeBounds.endDate,
+                      })
+                    }
+                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-[10px] text-sky-200 font-medium cursor-pointer"
+                  >
+                    详细/改日期
+                  </button>
+                  <button
+                    onClick={() => setStatsBarMode((m) => (m === 'expanded' ? 'compact' : 'expanded'))}
+                    className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    title={statsBarMode === 'expanded' ? '收起详细指标' : '展开均笔/最大盈亏'}
+                  >
+                    {statsBarMode === 'expanded' ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    onClick={() => setStatsBarMode('collapsed')}
+                    className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                    title="最小化统计条"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {statsBarMode === 'expanded' && (
+                <div className="mt-1.5 pt-1.5 border-t border-slate-800/90 flex items-center gap-3 flex-wrap text-[10px] font-mono text-slate-300">
+                  <span>
+                    均笔盈亏:{' '}
+                    <strong className={st.avgPnl >= 0 ? 'text-yellow-300' : 'text-fuchsia-400'}>
+                      {st.closeCount > 0 ? formatYen(st.avgPnl) : '-'}
+                    </strong>
+                  </span>
+                  <span>
+                    最大单笔盈: <strong className="text-yellow-300">{formatYen(st.maxWin)}</strong>
+                  </span>
+                  <span>
+                    最大单笔亏: <strong className="text-fuchsia-400">{formatYen(st.maxLoss)}</strong>
+                  </span>
+                  <span>
+                    累计Swap: <strong className="text-amber-300">{formatYen(st.totalSwap)}</strong>
+                  </span>
+                  <span className="text-slate-500">
+                    图例: <span className="text-sky-400">▲買新</span> <span className="text-orange-400">▼売新</span>{' '}
+                    <span className="text-yellow-300">◆盈</span> <span className="text-fuchsia-400">◆亏</span>
+                  </span>
+                </div>
+              )}
             </div>
           );
         })()}

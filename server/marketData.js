@@ -4,8 +4,8 @@ const YEAR_2000_SEC = 946684800; // 2000-01-01T00:00:00Z
 
 const TIMEFRAME_CONFIG = {
   '15m': { yahooInterval: '15m', yahooRange: '1mo', usePeriodFrom2000: false, ttlMs: 10 * 60 * 1000, resampleHours: null },
-  '1h': { yahooInterval: '1h', yahooRange: '6mo', usePeriodFrom2000: false, ttlMs: 15 * 60 * 1000, resampleHours: null },
-  '4h': { yahooInterval: '1h', yahooRange: '1y', usePeriodFrom2000: false, ttlMs: 30 * 60 * 1000, resampleHours: 4 },
+  '1h': { yahooInterval: '1h', yahooRange: '2y', usePeriodFrom2000: false, ttlMs: 15 * 60 * 1000, resampleHours: null },
+  '4h': { yahooInterval: '1h', yahooRange: '2y', usePeriodFrom2000: false, ttlMs: 30 * 60 * 1000, resampleHours: 4 },
   '1d': { yahooInterval: '1d', yahooRange: 'max', usePeriodFrom2000: true, ttlMs: 60 * 60 * 1000, resampleHours: null },
   '1wk': { yahooInterval: '1wk', yahooRange: 'max', usePeriodFrom2000: true, ttlMs: 2 * 60 * 60 * 1000, resampleHours: null },
   '1mo': { yahooInterval: '1mo', yahooRange: 'max', usePeriodFrom2000: true, ttlMs: 6 * 60 * 60 * 1000, resampleHours: null },
@@ -155,7 +155,7 @@ function normalizeYahooResult(json, timeframe, resampleHours) {
 export async function fetchUsdJpyCandles(timeframe = '1d', forceRefresh = false) {
   const tf = SUPPORTED_TIMEFRAMES.includes(timeframe) ? timeframe : '1d';
   const cfg = TIMEFRAME_CONFIG[tf];
-  const cacheKey = `usdjpy_2000_v3_${tf}`;
+  const cacheKey = `usdjpy_2000_v4_${tf}`;
 
   const cached = getCache(cacheKey);
   if (!forceRefresh && cached && Date.now() - cached.fetchedAt < cfg.ttlMs) {

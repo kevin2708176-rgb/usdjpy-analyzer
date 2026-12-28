@@ -34,6 +34,7 @@ export default function App() {
   const [drawings, setDrawings] = useState<DrawingItem[]>([]);
   const [dmmTrades, setDmmTrades] = useState<DmmTradeItem[]>([]);
   const [dmmModalOpen, setDmmModalOpen] = useState(false);
+  const [dmmInitialRange, setDmmInitialRange] = useState<{ startDate: string; endDate: string } | null>(null);
   const [newsEvents, setNewsEvents] = useState<MacroNewsEvent[]>([]);
   const [markVisibility, setMarkVisibility] = useState<MarkVisibility>({
     intervention: true,
@@ -324,7 +325,10 @@ export default function App() {
         onRefresh={() => loadTimeframeData(timeframe, true)}
         onOpenDrawer={() => setDrawerOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
-        onOpenDmmUpload={() => setDmmModalOpen(true)}
+        onOpenDmmUpload={() => {
+          setDmmInitialRange(null);
+          setDmmModalOpen(true);
+        }}
         eventsCount={analyses.length}
         notesCount={notes.length}
         dmmTradesCount={dmmTrades.length}
@@ -356,7 +360,10 @@ export default function App() {
             newsEvents={newsEvents}
             markVisibility={markVisibility}
             onChangeMarkVisibility={setMarkVisibility}
-            onOpenDmmModal={() => setDmmModalOpen(true)}
+            onOpenDmmModal={(range) => {
+              setDmmInitialRange(range || null);
+              setDmmModalOpen(true);
+            }}
             onCreateDrawing={handleCreateDrawing}
             onDeleteDrawing={handleDeleteDrawing}
             onClearDrawings={handleClearDrawings}
@@ -469,6 +476,8 @@ export default function App() {
       {dmmModalOpen && (
         <DmmTradeModal
           trades={dmmTrades}
+          chartRange={dmmInitialRange}
+          initialDateRange={dmmInitialRange}
           onClose={() => setDmmModalOpen(false)}
           onImport={handleImportTrades}
           onDeleteOne={handleDeleteTrade}
