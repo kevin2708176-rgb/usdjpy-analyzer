@@ -24,6 +24,10 @@ import {
   saveDrawing,
   deleteDrawing,
   clearDrawings,
+  listDmmTrades,
+  importDmmTrades,
+  deleteDmmTrade,
+  clearDmmTrades,
 } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -254,6 +258,46 @@ app.delete('/api/drawings/:id', (req, res) => {
 app.delete('/api/drawings', (_req, res) => {
   try {
     clearDrawings();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DMM FX Actual Trade History CRUD (Synced via SQLite)
+app.get('/api/trades', (_req, res) => {
+  try {
+    res.json({ items: listDmmTrades() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/trades/import', (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (items.length === 0) {
+      return res.status(400).json({ error: '未解析到有效的 USD/JPY 交易记录' });
+    }
+    const saved = importDmmTrades(items);
+    res.status(201).json({ items: saved, importedCount: items.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/trades/:id', (req, res) => {
+  try {
+    deleteDmmTrade(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/trades', (_req, res) => {
+  try {
+    clearDmmTrades();
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

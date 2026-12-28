@@ -74,6 +74,22 @@ db.exec(`
     label TEXT,
     created_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS dmm_trades (
+    id TEXT PRIMARY KEY,
+    order_no TEXT NOT NULL,
+    pair TEXT NOT NULL,
+    side TEXT NOT NULL,
+    trade_type TEXT NOT NULL,
+    lots REAL NOT NULL,
+    rate REAL NOT NULL,
+    position_pnl REAL,
+    swap REAL,
+    settlement_pnl REAL,
+    executed_at TEXT NOT NULL,
+    timestamp INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
 `);
 
 export function getCache(cacheKey) {
@@ -301,6 +317,66 @@ export function deleteDrawing(id) {
 
 export function clearDrawings() {
   db.prepare('DELETE FROM drawings').run();
+}
+
+export function listDmmTrades() {
+  const rows = db.prepare('SELECT * FROM dmm_trades ORDER BY timestamp DESC, order_no DESC').all();
+  return rows.map((r) => ({
+    id: r.id,
+    orderNo: r.order_no,
+    pair: r.pair,
+    side: r.side,
+    tradeType: r.trade_type,
+    lots: r.lots,
+    rate: r.rate,
+    positionPnl: r.position_pnl,
+    swap: r.swap,
+    settlementPnl: r.settlement_pnl,
+    executedAt: r.executed_at,
+    timestamp: r.timestamp,
+    createdAt: r.created_at,
+  }));
+}
+
+export function importDmmTrades(trades) {
+  const now = Date.now();
+  const stmt = db.prepare(`
+    INSERT INTO dmm_trades (
+      id, order_no, pair, side, trade_type, lots, rate,
+      position_pnl, swap, settlement_pnl, executed_at, timestamp, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      rate = excluded.rate,
+      position_pnl = excluded.position_pnl,
+      swap = excluded.swap,
+      settlement_pnl = excluded.settlement_pnl
+  `);
+  for (const t of trades) {
+    stmt.run(
+      t.id,
+      t.orderNo,
+      t.pair || 'USD/JPY',
+      t.side,
+      t.tradeType,
+      t.lots,
+      t.rate,
+      t.positionPnl ?? null,
+      t.swap ?? null,
+      t.settlementPnl ?? null,
+      t.executedAt,
+      t.timestamp,
+      now
+    );
+  }
+  return listDmmTrades();
+}
+
+export function deleteDmmTrade(id) {
+  db.prepare('DELETE FROM dmm_trades WHERE id = ?').run(id);
+}
+
+export function clearDmmTrades() {
+  db.prepare('DELETE FROM dmm_trades').run();
 }
 
 export default db;

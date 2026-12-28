@@ -32,6 +32,7 @@ import {
 import type {
   AnalysisItem,
   Candle,
+  DmmTradeItem,
   DrawingItem,
   DrawingTool,
   IndicatorConfig,
@@ -57,9 +58,11 @@ interface ChartWorkspaceProps {
   analyses: AnalysisItem[];
   notes: NoteItem[];
   drawings: DrawingItem[];
+  dmmTrades: DmmTradeItem[];
   newsEvents: MacroNewsEvent[];
   markVisibility: MarkVisibility;
   onChangeMarkVisibility: (next: MarkVisibility) => void;
+  onOpenDmmModal: () => void;
   onCreateDrawing: (payload: {
     tool: DrawingItem['tool'];
     color: string;
@@ -132,9 +135,11 @@ export default function ChartWorkspace({
   analyses,
   notes,
   drawings,
+  dmmTrades,
   newsEvents,
   markVisibility,
   onChangeMarkVisibility,
+  onOpenDmmModal,
   onCreateDrawing,
   onDeleteDrawing,
   onClearDrawings,
@@ -158,6 +163,11 @@ export default function ChartWorkspace({
   const [hoveredCandle, setHoveredCandle] = useState<Candle | null>(null);
   const [pins, setPins] = useState<UnifiedPin[]>([]);
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
+  const [hoveredTradeCluster, setHoveredTradeCluster] = useState<{
+    x: number;
+    y: number;
+    trades: DmmTradeItem[];
+  } | null>(null);
   const [chartSize, setChartSize] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
   const [rangeStartX, setRangeStartX] = useState<number | null>(null);
   const [activePopover, setActivePopover] = useState<null | 'range' | 'zoom' | 'filter' | 'draw'>(null);
@@ -733,7 +743,7 @@ export default function ChartWorkspace({
 
   useEffect(() => {
     requestAnimationFrame(updateOverlayPositions);
-  }, [analyses, notes, drawings, newsEvents, markVisibility, rangeStartTime, updateOverlayPositions]);
+  }, [analyses, notes, drawings, dmmTrades, newsEvents, markVisibility, rangeStartTime, updateOverlayPositions]);
 
   // ESC exits drawing mode
   useEffect(() => {
@@ -1120,6 +1130,95 @@ export default function ChartWorkspace({
             return null;
           })}
 
+          {/* DMM FX Actual Trade Execution Markers (plotted at exact execution rate & candle time) */}
+          {markVisibility.dmmTrades && dmmTrades.length > 0 && (() => {
+            void coordVersion;
+            const chart = mainChartRef.current;
+            const series = candleSeriesRef.current;
+            if (!chart || !series || candles.length === 0) return null;
+            const ts = chart.timeScale();
+            const plotW = Math.max(0, chartSize.w - 64);
+            const plotH = Math.max(0, chartSize.h - 28);
+
+            const clusters = new Map<string, { x: number; y: number; trades: DmmTradeItem[] }>();
+            for (const t of dmmTrades) {
+              const c = findNearestCandle(candles, t.timestamp);
+              if (!c) continue;
+              const x = ts.timeToCoordinate(c.time as UTCTimestamp);
+              const y = series.priceToCoordinate(t.rate);
+              if (x === null || y === null || x < 10 || x > plotW || y < 10 || y > plotH) continue;
+              const key = `${Math.round(x / 6)}_${Math.round(y / 6)}`;
+              const existing = clusters.get(key);
+              if (existing) {
+                existing.trades.push(t);
+              } else {
+                clusters.set(key, { x, y, trades: [t] });
+              }
+            }
+
+            return Array.from(clusters.entries()).map(([key, cl]) => {
+              const primary = cl.trades[0];
+              const isClose = primary.tradeType === 'close';
+              const isBuy = primary.side === 'buy';
+              const pnl = primary.settlementPnl ?? primary.positionPnl ?? 0;
+              const fill = isClose
+                ? pnl >= 0
+                  ? '#facc15'
+                  : '#ef4444'
+                : isBuy
+                ? '#10b981'
+                : '#f43f5e';
+              const s = cl.trades.length > 1 ? 7 : 6;
+              return (
+                <g
+                  key={`dmm-${key}`}
+                  className="pointer-events-auto cursor-pointer"
+                  onMouseEnter={() => setHoveredTradeCluster(cl)}
+                  onMouseLeave={() => setHoveredTradeCluster((cur) => (cur === cl ? null : cur))}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenDmmModal();
+                  }}
+                >
+                  {isClose ? (
+                    <polygon
+                      points={`${cl.x},${cl.y - s} ${cl.x + s},${cl.y} ${cl.x},${cl.y + s} ${cl.x - s},${cl.y}`}
+                      fill={fill}
+                      stroke="#0b0e14"
+                      strokeWidth={1.3}
+                    />
+                  ) : isBuy ? (
+                    <polygon
+                      points={`${cl.x},${cl.y - s} ${cl.x + s},${cl.y + s} ${cl.x - s},${cl.y + s}`}
+                      fill={fill}
+                      stroke="#0b0e14"
+                      strokeWidth={1.3}
+                    />
+                  ) : (
+                    <polygon
+                      points={`${cl.x},${cl.y + s} ${cl.x + s},${cl.y - s} ${cl.x - s},${cl.y - s}`}
+                      fill={fill}
+                      stroke="#0b0e14"
+                      strokeWidth={1.3}
+                    />
+                  )}
+                  {cl.trades.length > 1 && (
+                    <text
+                      x={cl.x + 8}
+                      y={cl.y - 4}
+                      fill={fill}
+                      fontSize="9"
+                      fontWeight="700"
+                      fontFamily="monospace"
+                    >
+                      ×{cl.trades.length}
+                    </text>
+                  )}
+                </g>
+              );
+            });
+          })()}
+
           {/* Live Rubber-Band Preview while drawing 2-point Trendline or Rect */}
           {draftP1 && cursorPt && (drawingTool === 'trend' || drawingTool === 'rect') && (() => {
             const p1 = projectPoint(draftP1.time, draftP1.price);
@@ -1443,7 +1542,7 @@ export default function ChartWorkspace({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>
-                标记 ({Object.values(markVisibility).filter(Boolean).length}/7)
+                标记 ({Object.values(markVisibility).filter(Boolean).length}/8)
               </span>
             </button>
 
@@ -1462,6 +1561,7 @@ export default function ChartWorkspace({
                         news: true,
                         aiMoves: true,
                         notes: true,
+                        dmmTrades: true,
                       })
                     }
                     className="text-sky-400 hover:text-sky-300 cursor-pointer"
@@ -1479,6 +1579,7 @@ export default function ChartWorkspace({
                         news: false,
                         aiMoves: false,
                         notes: false,
+                        dmmTrades: false,
                       })
                     }
                     className="text-slate-400 hover:text-slate-200 cursor-pointer"
@@ -1492,6 +1593,7 @@ export default function ChartWorkspace({
                 {(
                   [
                     { key: 'intervention', label: '汇市干预 (MOF官方)', dot: 'bg-rose-500' },
+                    { key: 'dmmTrades', label: `DMM 实盘履历 (${dmmTrades.length})`, dot: 'bg-emerald-400' },
                     { key: 'verbal', label: '口头警告 / Rate Check', dot: 'bg-orange-400' },
                     { key: 'fedRate', label: '美联储 加息 / 降息', dot: 'bg-blue-500' },
                     { key: 'bojRate', label: '日本央行 加息 / 降息', dot: 'bg-fuchsia-500' },
@@ -1545,6 +1647,7 @@ export default function ChartWorkspace({
                       news: false,
                       aiMoves: false,
                       notes: true,
+                      dmmTrades: true,
                     })
                   }
                   className="w-full py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-[11px] text-indigo-300 font-medium cursor-pointer"
@@ -1609,6 +1712,62 @@ export default function ChartWorkspace({
             );
           })}
         </div>
+
+        {/* Instant Hover Preview Card for DMM Actual Trades */}
+        {hoveredTradeCluster && (() => {
+          const cardW = 280;
+          const preferRight = hoveredTradeCluster.x < chartSize.w - cardW - 90;
+          const left = preferRight
+            ? Math.min(chartSize.w - cardW - 68, hoveredTradeCluster.x + 14)
+            : Math.max(12, hoveredTradeCluster.x - cardW - 14);
+          const top = Math.max(46, Math.min(chartSize.h - 210, hoveredTradeCluster.y - 40));
+          return (
+            <div
+              style={{ left: `${left}px`, top: `${top}px`, width: `${cardW}px` }}
+              className="pointer-events-none absolute z-40 rounded-xl bg-[#111726]/95 backdrop-blur-md border border-emerald-500/60 shadow-2xl p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold">
+                  DMM FX 实盘履历 ({hoveredTradeCluster.trades.length} 笔)
+                </span>
+                <span className="text-sky-400">点击管理 / 删除</span>
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-hidden">
+                {hoveredTradeCluster.trades.slice(0, 5).map((t) => {
+                  const isBuy = t.side === 'buy';
+                  const isClose = t.tradeType === 'close';
+                  const pnl = t.settlementPnl ?? t.positionPnl;
+                  return (
+                    <div key={t.id} className="text-[11px] border-t border-slate-800/90 pt-1.5 first:border-t-0 first:pt-0">
+                      <div className="flex items-center justify-between font-mono">
+                        <span className={isClose ? 'text-amber-300 font-semibold' : isBuy ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>
+                          {isBuy ? '買' : '売'}·{isClose ? '決済' : '新規'} @ {t.rate.toFixed(3)} ({t.lots}Lot)
+                        </span>
+                        {isClose && pnl !== null && (
+                          <span className={pnl >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                            {pnl >= 0 ? '+' : ''}
+                            {pnl.toLocaleString('en-US')}円
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between">
+                        <span>{t.executedAt}</span>
+                        {t.swap !== null && t.swap !== 0 && (
+                          <span className="text-amber-300/80">Swap {t.swap >= 0 ? '+' : ''}{t.swap}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {hoveredTradeCluster.trades.length > 5 && (
+                  <div className="text-[10px] text-slate-400">
+                    还有 {hoveredTradeCluster.trades.length - 5} 笔成交，点击查看全部…
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Instant Hover Preview Card */}
         {hoveredPin && previewCardStyle && (() => {

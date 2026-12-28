@@ -4,6 +4,7 @@ import { api } from './api';
 import type {
   AnalysisItem,
   Candle,
+  DmmTradeItem,
   DrawingItem,
   IndicatorConfig,
   MacroNewsEvent,
@@ -23,6 +24,7 @@ import NewsModal from './components/NewsModal';
 import RangeAnalysisModal from './components/RangeAnalysisModal';
 import EventsDrawer from './components/EventsDrawer';
 import SettingsModal from './components/SettingsModal';
+import DmmTradeModal from './components/DmmTradeModal';
 
 export default function App() {
   const [timeframe, setTimeframe] = useState<Timeframe>('1d');
@@ -30,6 +32,8 @@ export default function App() {
   const [analyses, setAnalyses] = useState<AnalysisItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [drawings, setDrawings] = useState<DrawingItem[]>([]);
+  const [dmmTrades, setDmmTrades] = useState<DmmTradeItem[]>([]);
+  const [dmmModalOpen, setDmmModalOpen] = useState(false);
   const [newsEvents, setNewsEvents] = useState<MacroNewsEvent[]>([]);
   const [markVisibility, setMarkVisibility] = useState<MarkVisibility>({
     intervention: true,
@@ -39,6 +43,7 @@ export default function App() {
     news: false,
     aiMoves: false,
     notes: false,
+    dmmTrades: true,
   });
   const [selectedNews, setSelectedNews] = useState<{ event: MacroNewsEvent; candle: Candle | null } | null>(null);
   const [settings, setSettings] = useState<SettingsState>({
@@ -107,20 +112,23 @@ export default function App() {
     api.getNetworkInfo().then(setNetworkInfo).catch(() => {});
     api.getNews().then((res) => setNewsEvents(res.items)).catch(() => {});
     api.getDrawings().then((res) => setDrawings(res.items)).catch(() => {});
+    api.getTrades().then((res) => setDmmTrades(res.items)).catch(() => {});
   }, []);
 
   // Periodic background sync (every 25s) so PC & mobile stay in sync automatically
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
-        const [aRes, nRes, dRes] = await Promise.all([
+        const [aRes, nRes, dRes, tRes] = await Promise.all([
           api.getAnalyses(timeframe),
           api.getNotes(),
           api.getDrawings(),
+          api.getTrades(),
         ]);
         setAnalyses(aRes.items);
         setNotes(nRes.items);
         setDrawings(dRes.items);
+        setDmmTrades(tRes.items);
       } catch {
         // Ignore transient poll errors
       }
@@ -279,6 +287,25 @@ export default function App() {
     showToast('已清空全部画线');
   }
 
+  async function handleImportTrades(items: DmmTradeItem[]) {
+    const res = await api.importTrades(items);
+    setDmmTrades(res.items);
+    setMarkVisibility((prev) => ({ ...prev, dmmTrades: true }));
+    showToast(`已导入 ${res.importedCount} 笔 DMM 实盘履历并标在图表上`);
+  }
+
+  async function handleDeleteTrade(id: string) {
+    await api.deleteTrade(id);
+    setDmmTrades((prev) => prev.filter((t) => t.id !== id));
+    showToast('已删除该条交易记录');
+  }
+
+  async function handleClearTrades() {
+    await api.clearTrades();
+    setDmmTrades([]);
+    showToast('已清空全部 DMM 实盘履历');
+  }
+
   return (
     <div className="h-dvh w-screen flex flex-col bg-[#0b0e14] text-slate-100 overflow-hidden">
       <HeaderBar
@@ -297,8 +324,10 @@ export default function App() {
         onRefresh={() => loadTimeframeData(timeframe, true)}
         onOpenDrawer={() => setDrawerOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenDmmUpload={() => setDmmModalOpen(true)}
         eventsCount={analyses.length}
         notesCount={notes.length}
+        dmmTradesCount={dmmTrades.length}
       />
 
       {/* Main Content */}
@@ -323,9 +352,11 @@ export default function App() {
             analyses={analyses}
             notes={notes}
             drawings={drawings}
+            dmmTrades={dmmTrades}
             newsEvents={newsEvents}
             markVisibility={markVisibility}
             onChangeMarkVisibility={setMarkVisibility}
+            onOpenDmmModal={() => setDmmModalOpen(true)}
             onCreateDrawing={handleCreateDrawing}
             onDeleteDrawing={handleDeleteDrawing}
             onClearDrawings={handleClearDrawings}
@@ -434,6 +465,20 @@ export default function App() {
           setSelectedNews({ event: evt, candle: matched });
         }}
       />
+
+      {dmmModalOpen && (
+        <DmmTradeModal
+          trades={dmmTrades}
+          onClose={() => setDmmModalOpen(false)}
+          onImport={handleImportTrades}
+          onDeleteOne={handleDeleteTrade}
+          onClearAll={handleClearTrades}
+          onJumpToTrade={(trade) => {
+            setFocusTime(trade.timestamp);
+            setMarkVisibility((prev) => ({ ...prev, dmmTrades: true }));
+          }}
+        />
+      )}
 
       {settingsOpen && (
         <SettingsModal

@@ -8,6 +8,7 @@ import {
   TrendingUp,
   TrendingDown,
   X,
+  Upload,
 } from 'lucide-react';
 import type { IndicatorConfig, MarketResponse, Timeframe } from '../types';
 
@@ -24,8 +25,10 @@ interface HeaderBarProps {
   onRefresh: () => void;
   onOpenDrawer: () => void;
   onOpenSettings: () => void;
+  onOpenDmmUpload: () => void;
   eventsCount: number;
   notesCount: number;
+  dmmTradesCount: number;
 }
 
 const TIMEFRAMES: { id: Timeframe; label: string }[] = [
@@ -59,8 +62,10 @@ export default function HeaderBar({
   onRefresh,
   onOpenDrawer,
   onOpenSettings,
+  onOpenDmmUpload,
   eventsCount,
   notesCount,
+  dmmTradesCount,
 }: HeaderBarProps) {
   const isUp = (market?.change ?? 0) >= 0;
 
@@ -130,6 +135,24 @@ export default function HeaderBar({
           >
             <StickyNote className="w-3.5 h-3.5" />
             <span>{interactionMode === 'note' ? '取消打点' : '打点记笔记'}</span>
+          </button>
+
+          <button
+            onClick={onOpenDmmUpload}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer border ${
+              dmmTradesCount > 0
+                ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border-emerald-500/40'
+                : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700/80'
+            }`}
+            title="一键上传或删除 DMM FX 实盘交易履历 CSV"
+          >
+            <Upload className="w-3.5 h-3.5 text-emerald-400" />
+            <span>DMM履历</span>
+            {dmmTradesCount > 0 && (
+              <span className="text-[10px] px-1.5 rounded-full bg-emerald-500/30 text-emerald-200 font-mono">
+                {dmmTradesCount}
+              </span>
+            )}
           </button>
 
           <button

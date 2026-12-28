@@ -126,6 +126,7 @@ export interface MarkVisibility {
   news: boolean;
   aiMoves: boolean;
   notes: boolean;
+  dmmTrades: boolean;
 }
 
 export interface MacroNewsEvent {
@@ -162,4 +163,20 @@ export interface DrawingItem {
   p2Price: number | null;
   label: string | null;
   createdAt: number;
+}
+
+export interface DmmTradeItem {
+  id: string;
+  orderNo: string;
+  pair: string;
+  side: 'buy' | 'sell';
+  tradeType: 'open' | 'close';
+  lots: number;
+  rate: number;
+  positionPnl: number | null;
+  swap: number | null;
+  settlementPnl: number | null;
+  executedAt: string;
+  timestamp: number; // unix seconds
+  createdAt?: number;
 }

@@ -1,5 +1,6 @@
 import type {
   AnalysisItem,
+  DmmTradeItem,
   DrawingItem,
   MacroNewsEvent,
   MarketResponse,
@@ -13,6 +14,7 @@ import type {
 const LS_KEYS = {
   notes: 'usdjpy_notes_v1',
   drawings: 'usdjpy_drawings_v1',
+  trades: 'usdjpy_dmm_trades_v1',
   customAnalyses: 'usdjpy_custom_analyses_v1',
   settings: 'usdjpy_settings_v1',
 };
@@ -376,6 +378,46 @@ export const api = {
       return { ok: true };
     }
     return request<{ ok: boolean }>('/api/drawings', { method: 'DELETE' });
+  },
+
+  getTrades: async (): Promise<{ items: DmmTradeItem[] }> => {
+    if (await isStaticMode()) {
+      return { items: readLS<DmmTradeItem[]>(LS_KEYS.trades, []) };
+    }
+    return request<{ items: DmmTradeItem[] }>('/api/trades');
+  },
+
+  importTrades: async (items: DmmTradeItem[]): Promise<{ items: DmmTradeItem[]; importedCount: number }> => {
+    if (await isStaticMode()) {
+      const existing = readLS<DmmTradeItem[]>(LS_KEYS.trades, []);
+      const map = new Map<string, DmmTradeItem>();
+      for (const e of existing) map.set(e.id, e);
+      for (const t of items) map.set(t.id, t);
+      const merged = Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+      writeLS(LS_KEYS.trades, merged);
+      return { items: merged, importedCount: items.length };
+    }
+    return request<{ items: DmmTradeItem[]; importedCount: number }>('/api/trades/import', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  deleteTrade: async (id: string): Promise<{ ok: boolean }> => {
+    if (await isStaticMode()) {
+      const list = readLS<DmmTradeItem[]>(LS_KEYS.trades, []).filter((t) => t.id !== id);
+      writeLS(LS_KEYS.trades, list);
+      return { ok: true };
+    }
+    return request<{ ok: boolean }>(`/api/trades/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  clearTrades: async (): Promise<{ ok: boolean }> => {
+    if (await isStaticMode()) {
+      writeLS(LS_KEYS.trades, []);
+      return { ok: true };
+    }
+    return request<{ ok: boolean }>('/api/trades', { method: 'DELETE' });
   },
 
   getSettings: async (): Promise<SettingsState> => {
