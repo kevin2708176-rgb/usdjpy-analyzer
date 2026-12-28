@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Loader2, AlertTriangle, Wifi } from 'lucide-react';
+import { Loader2, AlertTriangle, Wifi, Cloud } from 'lucide-react';
 import { api } from './api';
+import { consumeSyncHashOnBoot, getCloudSyncConfig } from './utils/cloudSync';
 import type {
   AnalysisItem,
   Candle,
@@ -82,6 +83,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [focusTime, setFocusTime] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [cloudConnected, setCloudConnected] = useState<boolean>(() => Boolean(getCloudSyncConfig()));
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -112,14 +114,46 @@ export default function App() {
     api.getSettings().then(setSettings).catch(() => {});
     api.getNetworkInfo().then(setNetworkInfo).catch(() => {});
     api.getNews().then((res) => setNewsEvents(res.items)).catch(() => {});
-    api.getDrawings().then((res) => setDrawings(res.items)).catch(() => {});
-    api.getTrades().then((res) => setDmmTrades(res.items)).catch(() => {});
-  }, []);
 
-  // Periodic background sync (every 25s) so PC & mobile stay in sync automatically
+    // Handle `#sync=...` one-click mobile/iPad cloud sync link on boot
+    const linkedFromHash = consumeSyncHashOnBoot();
+    if (linkedFromHash || getCloudSyncConfig()) {
+      setCloudConnected(true);
+      api
+        .syncFromCloud()
+        .then((pulled) => {
+          if (pulled) {
+            setDmmTrades(pulled.trades);
+            setNotes(pulled.notes);
+            setDrawings(pulled.drawings);
+            if (linkedFromHash) {
+              showToast(`✅ 已绑定云同步，已拉取 ${pulled.trades.length} 笔 DMM 履历`);
+            }
+          }
+        })
+        .catch(() => {
+          api.getDrawings().then((res) => setDrawings(res.items)).catch(() => {});
+          api.getTrades().then((res) => setDmmTrades(res.items)).catch(() => {});
+        });
+    } else {
+      api.getDrawings().then((res) => setDrawings(res.items)).catch(() => {});
+      api.getTrades().then((res) => setDmmTrades(res.items)).catch(() => {});
+    }
+  }, [showToast]);
+
+  // Periodic background sync (every 25s) so PC, phone & iPad stay in sync automatically
   useEffect(() => {
     const timer = setInterval(async () => {
       try {
+        if (getCloudSyncConfig()) {
+          const pulled = await api.syncFromCloud();
+          if (pulled) {
+            setDmmTrades(pulled.trades);
+            setNotes(pulled.notes);
+            setDrawings(pulled.drawings);
+          }
+          return;
+        }
         const [aRes, nRes, dRes, tRes] = await Promise.all([
           api.getAnalyses(timeframe),
           api.getNotes(),
@@ -392,10 +426,16 @@ export default function App() {
               图表右上角可自由开关：汇市干预 · 口头警告/RateCheck · 美/日加息降息 · 重大新闻 · AI归因 · 笔记
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0 text-emerald-400/80">
-            <Wifi className="w-3 h-3" />
-            <span>多端同步已开启</span>
-          </div>
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className={`flex items-center gap-1.5 shrink-0 cursor-pointer hover:underline ${
+              cloudConnected ? 'text-emerald-400' : 'text-amber-300'
+            }`}
+            title="点击配置或查看跨设备云同步状态"
+          >
+            {cloudConnected ? <Cloud className="w-3 h-3" /> : <Wifi className="w-3 h-3" />}
+            <span>{cloudConnected ? '☁️ 跨端云同步已开启' : '开启电脑↔手机云同步'}</span>
+          </button>
         </footer>
       </main>
 
@@ -503,6 +543,32 @@ export default function App() {
             const res = await api.rescanAutoAnalyses(timeframe);
             setAnalyses(res.items);
             showToast('已重新扫描当前周期大行情');
+          }}
+          onConnectCloud={async (token) => {
+            const { pulled } = await api.connectCloud(token);
+            setCloudConnected(true);
+            if (pulled) {
+              setDmmTrades(pulled.trades);
+              setNotes(pulled.notes);
+              setDrawings(pulled.drawings);
+              showToast(`云同步已连接，拉取 ${pulled.trades.length} 笔 DMM 履历`);
+            } else {
+              showToast('云同步已连接并已上传本地数据');
+            }
+          }}
+          onSyncCloudNow={async () => {
+            await api.pushToCloud();
+            const pulled = await api.syncFromCloud();
+            if (pulled) {
+              setDmmTrades(pulled.trades);
+              setNotes(pulled.notes);
+              setDrawings(pulled.drawings);
+            }
+            showToast('云端数据已同步');
+          }}
+          onDisconnectCloud={() => {
+            setCloudConnected(false);
+            showToast('已断开云同步');
           }}
         />
       )}

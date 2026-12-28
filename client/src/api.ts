@@ -10,6 +10,12 @@ import type {
   SettingsState,
   Timeframe,
 } from './types';
+import {
+  connectCloudSync,
+  getCloudSyncConfig,
+  pullCloudSnapshot,
+  pushCloudSnapshot,
+} from './utils/cloudSync';
 
 const LS_KEYS = {
   notes: 'usdjpy_notes_v1',
@@ -39,6 +45,24 @@ function writeLS<T>(key: string, value: T) {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+function getAllLocalSyncData() {
+  return {
+    trades: readLS<DmmTradeItem[]>(LS_KEYS.trades, []),
+    notes: readLS<NoteItem[]>(LS_KEYS.notes, []),
+    drawings: readLS<DrawingItem[]>(LS_KEYS.drawings, []),
+    customAnalyses: readLS<AnalysisItem[]>(LS_KEYS.customAnalyses, []),
+  };
+}
+
+async function autoPushCloudIfConnected() {
+  if (!getCloudSyncConfig()) return;
+  try {
+    await pushCloudSnapshot(getAllLocalSyncData());
+  } catch {
+    // non-fatal; user can retry manually in settings
   }
 }
 
@@ -238,6 +262,7 @@ export const api = {
       const custom = readLS<AnalysisItem[]>(LS_KEYS.customAnalyses, []).filter((x) => x.id !== item.id);
       custom.unshift(item);
       writeLS(LS_KEYS.customAnalyses, custom);
+      void autoPushCloudIfConnected();
       return { item };
     }
     return request<{ item: AnalysisItem }>('/api/analyses/deep', {
@@ -250,6 +275,7 @@ export const api = {
     if (await isStaticMode()) {
       const custom = readLS<AnalysisItem[]>(LS_KEYS.customAnalyses, []).filter((x) => x.id !== id);
       writeLS(LS_KEYS.customAnalyses, custom);
+      void autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>(`/api/analyses/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -282,6 +308,7 @@ export const api = {
       const list = readLS<NoteItem[]>(LS_KEYS.notes, []);
       list.unshift(item);
       writeLS(LS_KEYS.notes, list);
+      void autoPushCloudIfConnected();
       return { item };
     }
     return request<{ item: NoteItem }>('/api/notes', {
@@ -305,6 +332,7 @@ export const api = {
       if (idx < 0) throw new Error('未找到该笔记');
       list[idx] = { ...list[idx], ...payload, updatedAt: Date.now() };
       writeLS(LS_KEYS.notes, list);
+      void autoPushCloudIfConnected();
       return { item: list[idx] };
     }
     return request<{ item: NoteItem }>(`/api/notes/${encodeURIComponent(id)}`, {
@@ -317,6 +345,7 @@ export const api = {
     if (await isStaticMode()) {
       const list = readLS<NoteItem[]>(LS_KEYS.notes, []).filter((n) => n.id !== id);
       writeLS(LS_KEYS.notes, list);
+      void autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>(`/api/notes/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -355,6 +384,7 @@ export const api = {
       const list = readLS<DrawingItem[]>(LS_KEYS.drawings, []);
       list.push(item);
       writeLS(LS_KEYS.drawings, list);
+      void autoPushCloudIfConnected();
       return { item };
     }
     return request<{ item: DrawingItem }>('/api/drawings', {
@@ -367,6 +397,7 @@ export const api = {
     if (await isStaticMode()) {
       const list = readLS<DrawingItem[]>(LS_KEYS.drawings, []).filter((d) => d.id !== id);
       writeLS(LS_KEYS.drawings, list);
+      void autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>(`/api/drawings/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -375,6 +406,7 @@ export const api = {
   clearDrawings: async (): Promise<{ ok: boolean }> => {
     if (await isStaticMode()) {
       writeLS(LS_KEYS.drawings, []);
+      void autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>('/api/drawings', { method: 'DELETE' });
@@ -395,6 +427,7 @@ export const api = {
       for (const t of items) map.set(t.id, t);
       const merged = Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
       writeLS(LS_KEYS.trades, merged);
+      await autoPushCloudIfConnected();
       return { items: merged, importedCount: items.length };
     }
     return request<{ items: DmmTradeItem[]; importedCount: number }>('/api/trades/import', {
@@ -407,6 +440,7 @@ export const api = {
     if (await isStaticMode()) {
       const list = readLS<DmmTradeItem[]>(LS_KEYS.trades, []).filter((t) => t.id !== id);
       writeLS(LS_KEYS.trades, list);
+      await autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>(`/api/trades/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -415,9 +449,35 @@ export const api = {
   clearTrades: async (): Promise<{ ok: boolean }> => {
     if (await isStaticMode()) {
       writeLS(LS_KEYS.trades, []);
+      await autoPushCloudIfConnected();
       return { ok: true };
     }
     return request<{ ok: boolean }>('/api/trades', { method: 'DELETE' });
+  },
+
+  connectCloud: async (token: string) => {
+    const { config, pulled } = await connectCloudSync(token, getAllLocalSyncData());
+    if (pulled) {
+      writeLS(LS_KEYS.trades, pulled.trades);
+      writeLS(LS_KEYS.notes, pulled.notes);
+      writeLS(LS_KEYS.drawings, pulled.drawings);
+      writeLS(LS_KEYS.customAnalyses, pulled.customAnalyses);
+    }
+    return { config, pulled };
+  },
+
+  syncFromCloud: async () => {
+    const pulled = await pullCloudSnapshot();
+    if (!pulled) return null;
+    writeLS(LS_KEYS.trades, pulled.trades);
+    writeLS(LS_KEYS.notes, pulled.notes);
+    writeLS(LS_KEYS.drawings, pulled.drawings);
+    writeLS(LS_KEYS.customAnalyses, pulled.customAnalyses);
+    return pulled;
+  },
+
+  pushToCloud: async () => {
+    return pushCloudSnapshot(getAllLocalSyncData());
   },
 
   getSettings: async (): Promise<SettingsState> => {
